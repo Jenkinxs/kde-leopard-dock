@@ -12,8 +12,11 @@ it falls back to a frameless always-on-top window pinned to the bottom centre.
   sharp glass edges, and full-height mirror reflections; icons sit high and
   protrude above the shelf.
 * Dock Appearance panel with live sliders for shelf thickness, shelf taper
-  (perspective/shape), and icon size.
-* Fish-eye magnification that follows the pointer, with Leopard-style name labels.
+  (perspective/shape), icon size, and the dock's height above the screen bottom,
+  plus auto-hide and minimize-animation controls.
+* Fish-eye magnification that follows the pointer, with Leopard-style name labels
+  and icons clamped so they never extend outside the glass shelf.
+* Thick, dashed, engraved separator between applications and the trash can.
 * Launch bounce animation, shown until the application has started.
 * Glowing running indicators below running applications.
 * Running applications that are not pinned appear automatically while they
@@ -25,14 +28,19 @@ it falls back to a frameless always-on-top window pinned to the bottom centre.
   the app provides one.
 * Trash can at the right-hand side of the dock.
 * “Add Application” browser with search.
+* Custom per-app dock icons (right-click → **Change Icon…** / **Reset Icon**).
+* Hide any app from the dock (right-click → **Hide from Dock**); hidden apps can
+  be restored from **Dock Appearance → Hidden applications** without affecting
+  whether they are pinned.
 * Dock size / magnification / label / appearance / behavior settings, persisted
   in `~/.config/leopard-dockrc` (keys `shelfThickness`, `shelfTaper`, `iconSize`,
-  `autoHideMode`, `genieAnimation`).
+  `autoHideMode`, `genieAnimation`, `minimizeEffect`, `dockBottomMargin`,
+  `hiddenApps`, `customIcons`).
 * **Smart auto-hide** by default: the dock stays visible on the desktop and
   hides while any regular app window is maximized or fullscreen. Never and
   Always modes are also available; when hidden, the bottom screen edge reveals it.
-* **Genie minimize/restore** using KWin's Magic Lamp effect, configurable in
-  Dock Appearance (it affects KWin’s global minimize animation).
+* Selectable minimize/restore animation: **Squash** (default, clean window
+  edges), **Magic Lamp** genie, or **Off**, in Dock Appearance.
 * Autostarts with Plasma via an XDG autostart entry.
 * Running detection is process based (`/proc`), including pid tracking for the processes
   the dock itself launched.
@@ -57,11 +65,11 @@ cmake --build build -j"$(nproc)"
 
 ```sh
 mkdir -p ~/rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-tar -czf ~/rpmbuild/SOURCES/leopard-dock-ng-1.8.2.tar.gz \
-    --transform 's,^leopard-dock,leopard-dock-1.8.2,' \
-    --exclude build --exclude '*.tar.gz' leopard-dock
+tar -czf ~/rpmbuild/SOURCES/leopard-dock-ng-1.9.0.tar.gz \
+    --transform 's,^leopard-dock,leopard-dock-1.9.0,' \
+    --exclude .git --exclude build --exclude '*.tar.gz' --exclude '*.rpm' leopard-dock
 rpmbuild -ba packaging/leopard-dock.spec
-sudo dnf install ~/rpmbuild/RPMS/x86_64/leopard-dock-ng-1.8.2-1.fc44.x86_64.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/leopard-dock-ng-1.9.0-1.fc44.x86_64.rpm
 ```
 
 The package installs:
@@ -74,17 +82,28 @@ The package installs:
 ## Usage
 
 * Left click: launch / bring up the app.
-* Right click an icon: open, quit, remove a pinned app, or keep a running app
-  permanently in the dock.
+* Right click an icon: show/close/new-window actions, keep a running app,
+  hide it from the dock, change or reset its icon, or remove a pinned app.
 * Right click the dock background: add apps, open **Dock Appearance…** to adjust
-  shelf thickness/taper, icon size, auto-hide mode (Never/Always/Smart) and the
-  genie animation, toggle magnification or labels, reset the dock, or quit.
+  shelf thickness/taper, icon size, dock height, auto-hide mode
+  (Never/Always/Smart), minimize animation, hidden applications, magnification
+  and labels, reset the dock, or quit.
 * Left click the trash can: open the KDE trash in Dolphin.
 
 Settings are stored in `~/.config/leopard-dockrc`. Appearance defaults: shelf
 thickness 40% of the icon size (about 22 px at the default 56 px icons), taper 4%,
-icon size 56 px. Auto-hide defaults to Smart; the genie animation is on by
-default.
+icon size 56 px. Auto-hide defaults to Smart; the minimize animation defaults to
+Squash and the dock height offset is 0 px.
+
+## Version snapshots
+
+Every release is archived under `~/leopard-dock-versions/<version>-<release>/`
+(source snapshot plus RPM) and tagged in git (`v1.8.2-1`, `v1.9.0-1`, …).
+After building an RPM, save the new version with:
+
+```sh
+./packaging/save-version.sh 1.9.0 1
+```
 
 ## Known limitations
 
@@ -94,8 +113,9 @@ default.
   toggles one of them and **Close App** closes all of them.
 * Smart auto-hide scans regular windows for maximized/fullscreen state. Windows
   on other virtual desktops or monitors are not filtered out in this version.
-* The genie animation uses KWin’s Magic Lamp effect, which applies globally to
-  KWin minimize animations while enabled.
+* Minimize animations use KWin’s global effects. **Squash** is the default
+  because Magic Lamp can briefly leave a window outline on some translucent
+  applications (for example Konsole); Magic Lamp remains selectable.
 * Running state is matched by executable name from the desktop file’s `Exec` line and by
   the PIDs the dock launched. Unusual launcher scripts or some Flatpak/Electron apps may
   not get a running dot.

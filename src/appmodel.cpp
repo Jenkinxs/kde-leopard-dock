@@ -210,7 +210,7 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
     case NameRole:
         return app.desktop.name;
     case IconRole:
-        return app.desktop.icon;
+        return iconFor(app.desktop);
     case DesktopIdRole:
         return app.desktop.id;
     case RunningRole:
@@ -236,6 +236,99 @@ QHash<int, QByteArray> AppModel::roleNames() const
     };
 }
 
+QString AppModel::iconFor(const DesktopFile &desktop) const
+{
+    const QString custom = m_config->customIcon(desktop.id);
+    if (!custom.isEmpty()) {
+        return QUrl::fromLocalFile(custom).toString();
+    }
+    return desktop.icon;
+}
+
+QStringList AppModel::hiddenApps() const
+{
+    return m_config->hiddenApps();
+}
+
+bool AppModel::isHidden(const QString &desktopId) const
+{
+    return m_config->hiddenApps().contains(desktopId);
+}
+
+bool AppModel::hasCustomIcon(const QString &desktopId) const
+{
+    return !m_config->customIcon(desktopId).isEmpty();
+}
+
+void AppModel::setCustomIcon(const QString &desktopId, const QUrl &iconUrl)
+{
+    if (!iconUrl.isLocalFile()) {
+        return;
+    }
+    const QString path = iconUrl.toLocalFile();
+    if (path.isEmpty() || !QFileInfo::exists(path)) {
+        return;
+    }
+    m_config->setCustomIcon(desktopId, path);
+    const int row = indexOfId(desktopId);
+    if (row >= 0) {
+        Q_EMIT dataChanged(index(row), index(row), {IconRole});
+    }
+}
+
+void AppModel::resetCustomIcon(const QString &desktopId)
+{
+    m_config->clearCustomIcon(desktopId);
+    const int row = indexOfId(desktopId);
+    if (row >= 0) {
+        Q_EMIT dataChanged(index(row), index(row), {IconRole});
+    }
+}
+
+void AppModel::hideApp(const QString &desktopId)
+{
+    QStringList hidden = m_config->hiddenApps();
+    if (!hidden.contains(desktopId)) {
+        hidden.append(desktopId);
+        m_config->setHiddenApps(hidden);
+    }
+
+    const int row = indexOfId(desktopId);
+    bool removedPinned = false;
+    if (row >= 0) {
+        removedPinned = m_apps.at(row).pinned;
+        beginRemoveRows(QModelIndex(), row, row);
+        m_launchPids.remove(desktopId);
+        m_apps.removeAt(row);
+        endRemoveRows();
+        Q_EMIT countChanged();
+        updateAnyLaunching();
+    }
+    if (removedPinned) {
+        Q_EMIT pinnedChanged();
+    }
+    Q_EMIT hiddenAppsChanged();
+}
+
+void AppModel::unhideApp(const QString &desktopId)
+{
+    QStringList hidden = m_config->hiddenApps();
+    if (hidden.removeAll(desktopId) > 0) {
+        m_config->setHiddenApps(hidden);
+        Q_EMIT hiddenAppsChanged();
+        loadDock();
+        refreshProcesses();
+    }
+}
+
+QString AppModel::appNameForId(const QString &desktopId) const
+{
+    if (const DesktopFile *entry = m_allApps->findById(desktopId)) {
+        return entry->name;
+    }
+    return desktopId;
+}
+
 void AppModel::loadDock()
 {
     beginResetModel();
@@ -245,6 +338,7 @@ void AppModel::loadDock()
     QStringList ids = m_config->pinnedApps();
     QStringList accepted;
     QSet<QString> seen;
+    const QStringList hidden = m_config->hiddenApps();
 
     auto attempt = [&](const QStringList &candidateIds) {
         for (const QString &id : candidateIds) {
@@ -256,12 +350,15 @@ void AppModel::loadDock()
                 continue;
             }
             seen.insert(id);
+            accepted.append(id);
+            if (hidden.contains(id)) {
+                continue;
+            }
             App app;
             app.desktop = *df;
             app.tokens = m_allTokens.value(df->id, df->matchTokens());
             app.pinned = true;
             m_apps.append(app);
-            accepted.append(id);
         }
     };
 
@@ -369,6 +466,12 @@ void AppModel::persist()
 
 void AppModel::addApp(const QString &desktopId)
 {
+    QStringList hidden = m_config->hiddenApps();
+    if (hidden.removeAll(desktopId) > 0) {
+        m_config->setHiddenApps(hidden);
+        Q_EMIT hiddenAppsChanged();
+    }
+
     const int existing = indexOfId(desktopId);
     if (existing >= 0) {
         App &app = m_apps[existing];
@@ -378,6 +481,12 @@ void AppModel::addApp(const QString &desktopId)
         app.pinned = true;
         Q_EMIT dataChanged(index(existing), index(existing), {PinnedRole});
         persist();
+        return;
+    }
+
+    if (m_config->pinnedApps().contains(desktopId)) {
+        // It is pinned already but was hidden; reloading will show it again.
+        loadDock();
         return;
     }
 
@@ -665,54 +774,99 @@ bool AppModel::tryToggleMinimizeExistingWindow(const QString &desktopId)
     }
 
     return runKdotool(
-        {QStringLiteral("search"), QStringLiteral("--class"), pattern, QStringLiteral("getwindowid")},
+        {QStringLiteral("search"), QStringLiteral("--class"), pattern,
+         QStringLiteral("getwindowid"), QStringLiteral("%@")},
         [this, desktopId](bool found, const QString &output) {
             if (!found || output.isEmpty()) {
                 launchAppNow(desktopId);
                 return;
             }
 
-            const QString windowId = output.split(QLatin1Char('\n')).first().trimmed();
-            QDBusMessage message = QDBusMessage::createMethodCall(
-                QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
-                QStringLiteral("org.kde.KWin"), QStringLiteral("getWindowInfo"));
-            message << windowId;
-            auto *watcher = new QDBusPendingCallWatcher(
-                QDBusConnection::sessionBus().asyncCall(message, 700), this);
-            connect(watcher, &QDBusPendingCallWatcher::finished, this,
-                    [this, windowId](QDBusPendingCallWatcher *call) {
-                call->deleteLater();
+            QStringList windowIds;
+            const QStringList lines = output.split(QLatin1Char('\n'));
+            for (const QString &line : lines) {
+                const QString id = line.trimmed();
+                if (id.startsWith(QLatin1Char('{')) && !windowIds.contains(id)) {
+                    windowIds.append(id);
+                }
+            }
+            if (windowIds.isEmpty()) {
+                launchAppNow(desktopId);
+                return;
+            }
 
-                bool minimized = false;
-                const QDBusMessage reply = call->reply();
-                if (!call->isError() && reply.type() == QDBusMessage::ReplyMessage
-                    && !reply.arguments().isEmpty()) {
-                    const QVariant argument = reply.arguments().constFirst();
-                    QVariantMap info;
-                    if (argument.canConvert<QDBusArgument>()) {
-                        QDBusArgument dbusArgument = argument.value<QDBusArgument>();
-                        dbusArgument >> info;
-                    } else {
-                        info = argument.toMap();
+            runKdotool(
+                {QStringLiteral("getactivewindow"), QStringLiteral("getwindowid")},
+                [this, desktopId, windowIds](bool, const QString &activeOutput) {
+                    const QString activeId = activeOutput.split(QLatin1Char('\n')).first().trimmed();
+                    auto remaining = std::make_shared<int>(windowIds.size());
+                    auto minimizedById = std::make_shared<QHash<QString, bool>>();
+
+                    for (const QString &windowId : std::as_const(windowIds)) {
+                        QDBusMessage message = QDBusMessage::createMethodCall(
+                            QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+                            QStringLiteral("org.kde.KWin"), QStringLiteral("getWindowInfo"));
+                        message << windowId;
+                        auto *watcher = new QDBusPendingCallWatcher(
+                            QDBusConnection::sessionBus().asyncCall(message, 700), this);
+                        connect(watcher, &QDBusPendingCallWatcher::finished, this,
+                                [this, windowId, activeId, windowIds, remaining, minimizedById, desktopId]
+                                (QDBusPendingCallWatcher *call) {
+                            call->deleteLater();
+
+                            bool minimized = false;
+                            const QDBusMessage reply = call->reply();
+                            if (!call->isError() && reply.type() == QDBusMessage::ReplyMessage
+                                && !reply.arguments().isEmpty()) {
+                                const QVariant argument = reply.arguments().constFirst();
+                                QVariantMap info;
+                                if (argument.canConvert<QDBusArgument>()) {
+                                    QDBusArgument dbusArgument = argument.value<QDBusArgument>();
+                                    dbusArgument >> info;
+                                } else {
+                                    info = argument.toMap();
+                                }
+                                minimized = variantToBool(info.value(QStringLiteral("minimized")));
+                            }
+                            minimizedById->insert(windowId, minimized);
+
+                            if (--*remaining > 0) {
+                                return;
+                            }
+
+                            QString target;
+                            if (!activeId.isEmpty() && windowIds.contains(activeId)) {
+                                target = activeId;
+                            }
+                            if (target.isEmpty()) {
+                                for (const QString &id : std::as_const(windowIds)) {
+                                    if (!minimizedById->value(id, false)) {
+                                        target = id;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (target.isEmpty()) {
+                                target = windowIds.first();
+                            }
+
+                            if (minimizedById->value(target, false)) {
+                                // Restore, raise and focus so the window is on top again.
+                                runKdotool(
+                                    {QStringLiteral("windowstate"), QStringLiteral("--remove"),
+                                     QStringLiteral("minimized"), target,
+                                     QStringLiteral("windowraise"), target,
+                                     QStringLiteral("windowactivate"), target},
+                                    [](bool, const QString &) {});
+                            } else {
+                                runKdotool(
+                                    {QStringLiteral("windowstate"), QStringLiteral("--add"),
+                                     QStringLiteral("minimized"), target},
+                                    [](bool, const QString &) {});
+                            }
+                        });
                     }
-                    minimized = variantToBool(info.value(QStringLiteral("minimized")));
-                }
-
-                if (minimized) {
-                    // Restore, raise and focus so the window is on top again.
-                    runKdotool(
-                        {QStringLiteral("windowstate"), QStringLiteral("--remove"),
-                         QStringLiteral("minimized"), windowId,
-                         QStringLiteral("windowraise"), windowId,
-                         QStringLiteral("windowactivate"), windowId},
-                        [](bool, const QString &) {});
-                } else {
-                    runKdotool(
-                        {QStringLiteral("windowstate"), QStringLiteral("--add"),
-                         QStringLiteral("minimized"), windowId},
-                        [](bool, const QString &) {});
-                }
-            });
+                });
         });
 }
 
@@ -838,7 +992,7 @@ QString AppModel::iconAt(int row) const
     if (row < 0 || row >= m_apps.size()) {
         return QStringLiteral("application-x-executable");
     }
-    return m_apps.at(row).desktop.icon;
+    return iconFor(m_apps.at(row).desktop);
 }
 
 QString AppModel::desktopIdAt(int row) const
@@ -982,7 +1136,7 @@ void AppModel::refreshTransientApps(const QHash<QString, QList<qint64>> &process
 
     QVector<DesktopFile> additions;
     for (const DesktopFile &df : m_allApps->entries()) {
-        if (df.terminal || df.id == ownDesktopFile) {
+        if (df.terminal || df.id == ownDesktopFile || m_config->hiddenApps().contains(df.id)) {
             continue;
         }
         if (indexOfId(df.id) >= 0) {

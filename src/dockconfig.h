@@ -14,6 +14,8 @@ class DockConfig : public QObject
     Q_PROPERTY(bool genieAnimation READ genieAnimation WRITE setGenieAnimation NOTIFY genieAnimationChanged)
     Q_PROPERTY(qreal shelfThickness READ shelfThickness WRITE setShelfThickness NOTIFY shelfThicknessChanged)
     Q_PROPERTY(qreal shelfTaper READ shelfTaper WRITE setShelfTaper NOTIFY shelfTaperChanged)
+    Q_PROPERTY(int dockBottomMargin READ dockBottomMargin WRITE setDockBottomMargin NOTIFY dockBottomMarginChanged)
+    Q_PROPERTY(int minimizeEffect READ minimizeEffect WRITE setMinimizeEffect NOTIFY minimizeEffectChanged)
     Q_PROPERTY(qreal maxScale READ maxScale CONSTANT)
 
 public:
@@ -40,7 +42,21 @@ public:
     qreal shelfTaper() const;
     void setShelfTaper(qreal factor);
 
+    int dockBottomMargin() const;   // pixels between dock and screen bottom
+    void setDockBottomMargin(int margin);
+
+    int minimizeEffect() const;     // 0 = Magic Lamp (genie), 1 = Squash
+    void setMinimizeEffect(int effect);
+
     qreal maxScale() const { return 1.75; }
+
+    QStringList hiddenApps() const;
+    void setHiddenApps(const QStringList &ids);
+
+    QString customIcon(const QString &desktopId) const;
+    void setCustomIcon(const QString &desktopId, const QString &path);
+    void clearCustomIcon(const QString &desktopId);
+    QVariantMap customIcons() const;
 
     QStringList pinnedApps() const;
     void setPinnedApps(const QStringList &ids);
@@ -53,6 +69,8 @@ signals:
     void genieAnimationChanged();
     void shelfThicknessChanged();
     void shelfTaperChanged();
+    void dockBottomMarginChanged();
+    void minimizeEffectChanged();
 
 private:
     QSettings m_settings;

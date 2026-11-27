@@ -32,7 +32,7 @@ int main(int argc, char *argv[])
     app.setApplicationDisplayName(QStringLiteral("Leopard Dock"));
     app.setOrganizationName(QStringLiteral("leopard-dock"));
     app.setDesktopFileName(QStringLiteral("leopard-dock"));
-    app.setApplicationVersion(QStringLiteral("1.8.2"));
+    app.setApplicationVersion(QStringLiteral("1.9.0"));
 
     // Headless/offscreen sessions have no platform theme, and some minimal
     // sessions do not provide an icon theme either. Build the icon search
@@ -114,6 +114,10 @@ int main(int argc, char *argv[])
     QCommandLineOption demoSettingsOption(
         QStringList{QStringLiteral("demo-settings")},
         QStringLiteral("Open the appearance panel on startup (debug)."));
+    QCommandLineOption demoCustomIconOption(
+        QStringList{QStringLiteral("demo-custom-icon")},
+        QStringLiteral("Assign a custom icon: desktop-id=/path/to/icon.png (debug)."),
+        QStringLiteral("assignment"));
     parser.addOption(screenshotOption);
     parser.addOption(screenshotDelayOption);
     parser.addOption(demoHoverOption);
@@ -126,6 +130,7 @@ int main(int argc, char *argv[])
     parser.addOption(demoNewWindowOption);
     parser.addOption(demoAutohideOption);
     parser.addOption(demoSettingsOption);
+    parser.addOption(demoCustomIconOption);
     parser.process(app);
 
     qreal demoPointerX = -1;
@@ -139,6 +144,14 @@ int main(int argc, char *argv[])
 
     DockConfig config;
     AppModel appModel(&config);
+    if (parser.isSet(demoCustomIconOption)) {
+        const QString assignment = parser.value(demoCustomIconOption);
+        const int equals = assignment.indexOf(QLatin1Char('='));
+        if (equals > 0) {
+            appModel.setCustomIcon(assignment.left(equals),
+                                   QUrl::fromLocalFile(assignment.mid(equals + 1)));
+        }
+    }
     DockController controller;
     controller.setDemoOptions(demoPointerX, parser.isSet(demoMenuOption),
                               parser.isSet(demoRestOption), parser.isSet(demoPickerOption),

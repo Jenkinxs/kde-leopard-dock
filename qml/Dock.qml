@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import QtQuick.Dialogs
 
 Window {
     id: win
@@ -28,8 +29,11 @@ Window {
     readonly property int pickerFixedWidth: 540
     readonly property int pickerHeight: 470
     readonly property int pickerWidth: Math.min(pickerFixedWidth, requestedWidth - 32)
-    readonly property int settingsWidth: 440
-    readonly property int settingsHeight: 400
+    readonly property int settingsWidth: 460
+    readonly property int hiddenAppsCount: appModel.hiddenApps.length
+    readonly property int hiddenAppsHeight: hiddenAppsCount > 0
+        ? 28 + Math.min(4, hiddenAppsCount) * 24 : 0
+    readonly property int settingsHeight: 450 + hiddenAppsHeight
 
     readonly property real windowBaseHeight: Math.max(shelfHeight + 8,
                                                       iconSize + iconBottom + 6)
@@ -58,6 +62,7 @@ Window {
     property bool menuOpen: false
     property bool pickerOpen: false
     property bool settingsOpen: false
+    property string iconDialogTarget: ""
     property var menuItems: []
     property real menuWidth: 250
     property real menuHeight: 0
@@ -98,6 +103,8 @@ Window {
             return "image://themeicon/application-x-executable"
         if (iconName.charAt(0) === "/")
             return "file://" + iconName
+        if (iconName.startsWith("file:"))
+            return iconName
         return "image://themeicon/" + iconName
     }
 
@@ -136,15 +143,26 @@ Window {
         var u = Math.min(1.0, Math.max(0.0, (pointerX - left) / Math.max(1.0, contentWidth)))
         var shift = -totalExtra * u
 
+        var minCx = shelfX + 2
+        var maxCx = shelfX + shelfWidth - 2
+        function clampIcon(cx, scale) {
+            var half = iconSize * scale / 2.0
+            if (maxCx - half < minCx + half)
+                return (minCx + maxCx) / 2.0
+            return Math.min(maxCx - half, Math.max(minCx + half, cx))
+        }
+
         var layout = []
         var running = 0.0
         for (i = 0; i < appCount; ++i) {
             var cx = baseCenter(i) + running + slot * (scales[i] - 1.0) / 2.0 + shift
+            cx = clampIcon(cx, scales[i])
             layout.push({ cx: cx, scale: scales[i] })
             running += slot * (scales[i] - 1.0)
         }
         var trashCx = shelfX + shelfPad + appCount * slot + sepWidth + iconSize / 2.0
                       + running + iconSize * (scales[appCount] - 1.0) / 2.0 + shift
+        trashCx = clampIcon(trashCx, scales[appCount])
         layout.push({ cx: trashCx, scale: scales[appCount] })
         itemLayout = layout
         separatorCx = shelfX + shelfPad + appCount * slot + sepWidth / 2.0 + running + shift
@@ -232,6 +250,10 @@ Window {
             items.push({ text: qsTr("Remove from Dock"), action: "remove:" + desktopId })
         else
             items.push({ text: qsTr("Keep in Dock"), action: "add:" + desktopId })
+        items.push({ text: qsTr("Hide from Dock"), action: "hide:" + desktopId })
+        items.push({ text: qsTr("Change Icon…"), action: "changeicon:" + desktopId })
+        if (appModel.hasCustomIcon(desktopId))
+            items.push({ text: qsTr("Reset Icon"), action: "reseticon:" + desktopId })
         items.push({ separator: true })
         items.push({ text: qsTr("Dock Settings…"), action: "settings" })
         var anchorX = (index < itemLayout.length) ? itemLayout[index].cx : requestedWidth / 2
@@ -305,6 +327,16 @@ Window {
         } else if (action.indexOf("add:") === 0) {
             closeMenu()
             appModel.addApp(action.substring(4))
+        } else if (action.indexOf("hide:") === 0) {
+            closeMenu()
+            appModel.hideApp(action.substring(5))
+        } else if (action.indexOf("changeicon:") === 0) {
+            win.iconDialogTarget = action.substring(11)
+            closeMenu()
+            Qt.callLater(function() { iconDialog.open() })
+        } else if (action.indexOf("reseticon:") === 0) {
+            closeMenu()
+            appModel.resetCustomIcon(action.substring(10))
         }
     }
 
@@ -698,19 +730,35 @@ Window {
             }
         }
 
-        // ---- separator ----------------------------------------------------
-        Rectangle {
+        // ---- dashed, engraved divider on the glass -------------------------
+        Canvas {
+            id: dockSeparator
             x: win.separatorCx - width / 2
-            y: win.height - win.iconBottom - height
-            width: 1
-            height: win.iconSize * 0.85
+            y: win.height - win.shelfHeight + Math.round((win.shelfHeight - height) / 2)
+            width: Math.max(5, Math.round(win.iconSize * 0.08))
+            height: Math.max(12, Math.round(win.shelfHeight * 0.64))
             z: 4
-            gradient: Gradient {
-                GradientStop { position: 0.00; color: "#00ffffff" }
-                GradientStop { position: 0.25; color: "#4dffffff" }
-                GradientStop { position: 0.75; color: "#4dffffff" }
-                GradientStop { position: 1.00; color: "#00ffffff" }
+            onPaint: {
+                var ctx = getContext("2d")
+                var W = width
+                var H = height
+                ctx.clearRect(0, 0, W, H)
+                var dash = Math.max(5, Math.round(H * 0.15))
+                var gap = Math.max(4, Math.round(H * 0.11))
+                for (var y = 0; y < H; y += dash + gap) {
+                    var h = Math.min(dash, H - y)
+                    // Engraved groove: dark core, subtle light lower edge.
+                    ctx.fillStyle = "rgba(8, 12, 16, 0.40)"
+                    ctx.fillRect(1, y, W - 2, h)
+                    ctx.fillStyle = "rgba(0, 0, 0, 0.22)"
+                    ctx.fillRect(0, y, 1, h)
+                    ctx.fillStyle = "rgba(255, 255, 255, 0.26)"
+                    ctx.fillRect(W - 1, y, 1, h)
+                }
             }
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            Component.onCompleted: requestPaint()
         }
 
         // ---- app icons ----------------------------------------------------
@@ -1247,11 +1295,91 @@ Window {
                     wrapMode: Text.WordWrap
                 }
 
+                SettingSlider {
+                    title: qsTr("Dock height (pixels above screen bottom)")
+                    value: dockConfig.dockBottomMargin
+                    fromValue: 0
+                    toValue: 300
+                    valueText: Math.round(dockConfig.dockBottomMargin) + " px"
+                    onEdited: (v) => dockConfig.dockBottomMargin = Math.round(v)
+                }
+
                 SettingChoice {
-                    title: qsTr("Genie minimize (KWin Magic Lamp)")
-                    options: [qsTr("Off"), qsTr("On")]
-                    value: dockConfig.genieAnimation ? 1 : 0
-                    onChosen: (v) => dockConfig.genieAnimation = (v === 1)
+                    title: qsTr("Minimize animation")
+                    options: [qsTr("Off"), qsTr("Magic Lamp"), qsTr("Squash")]
+                    value: !dockConfig.genieAnimation ? 0
+                           : (dockConfig.minimizeEffect === 0 ? 1 : 2)
+                    onChosen: (v) => {
+                        if (v === 0) {
+                            dockConfig.genieAnimation = false
+                        } else {
+                            dockConfig.genieAnimation = true
+                            dockConfig.minimizeEffect = (v === 1 ? 0 : 1)
+                        }
+                    }
+                }
+
+                Item {
+                    width: parent.width
+                    height: win.hiddenAppsHeight
+                    visible: win.hiddenAppsCount > 0
+
+                    Text {
+                        text: qsTr("Hidden applications")
+                        color: "#ffffffff"
+                        font.pixelSize: 12
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                    }
+
+                    ListView {
+                        x: 0
+                        y: 22
+                        width: parent.width
+                        height: Math.min(4, win.hiddenAppsCount) * 24
+                        clip: true
+                        model: appModel.hiddenApps
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        delegate: Item {
+                            width: ListView.view.width
+                            height: 24
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 64
+                                text: appModel.appNameForId(modelData)
+                                color: "#d8ffffff"
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+
+                            Rectangle {
+                                width: 50
+                                height: 20
+                                radius: 4
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: showHiddenMouse.containsMouse ? "#3b7ce2" : "#22ffffff"
+                                border.width: 1
+                                border.color: "#33ffffff"
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: qsTr("Show")
+                                    color: "#ffffffff"
+                                    font.pixelSize: 10
+                                }
+
+                                MouseArea {
+                                    id: showHiddenMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: appModel.unhideApp(modelData)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1271,6 +1399,8 @@ Window {
                         dockConfig.iconSize = 56
                         dockConfig.autoHideMode = 2
                         dockConfig.genieAnimation = true
+                        dockConfig.minimizeEffect = 1
+                        dockConfig.dockBottomMargin = 0
                     }
                 }
             }
@@ -1420,6 +1550,13 @@ Window {
         }
     }
 
+    FileDialog {
+        id: iconDialog
+        title: qsTr("Choose an icon")
+        nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.svg *.webp)")]
+        onAccepted: appModel.setCustomIcon(win.iconDialogTarget, selectedFile)
+    }
+
     // ---------------------------------------------------------------- updates
     onPointerXChanged: recomputeLayout()
     onEffectiveHoveredChanged: recomputeLayout()
@@ -1445,6 +1582,12 @@ Window {
         function onGenieAnimationChanged() {
             dockController.setGenieAnimation(dockConfig.genieAnimation)
         }
+        function onMinimizeEffectChanged() {
+            dockController.setMinimizeEffect(dockConfig.minimizeEffect)
+        }
+        function onDockBottomMarginChanged() {
+            dockController.setDockBottomMargin(dockConfig.dockBottomMargin)
+        }
     }
 
     Connections {
@@ -1469,7 +1612,9 @@ Window {
         recomputeLayout()
         dockController.setDesiredSurfaceSize(requestedWidth, requestedHeight)
         dockController.setSmartHideMonitoring(dockConfig.autoHideMode === 2)
+        dockController.setMinimizeEffect(dockConfig.minimizeEffect)
         dockController.setGenieAnimation(dockConfig.genieAnimation)
+        dockController.setDockBottomMargin(dockConfig.dockBottomMargin)
         if (dockController.demoMenu)
             openDockMenu(requestedWidth / 2)
         if (dockController.demoPicker)

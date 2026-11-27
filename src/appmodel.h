@@ -7,6 +7,7 @@
 #include <QSortFilterProxyModel>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVector>
 
 #include "desktopfile.h"
@@ -77,6 +78,7 @@ class AppModel : public QAbstractListModel
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(bool anyLaunching READ anyLaunching NOTIFY anyLaunchingChanged)
+    Q_PROPERTY(QStringList hiddenApps READ hiddenApps NOTIFY hiddenAppsChanged)
 
 public:
     enum Roles {
@@ -110,6 +112,15 @@ public:
     Q_INVOKABLE void resetDefaults();
     Q_INVOKABLE bool isPinned(const QString &desktopId) const;
     Q_INVOKABLE bool isPinnedAt(int row) const;
+    Q_INVOKABLE void hideApp(const QString &desktopId);
+    Q_INVOKABLE void unhideApp(const QString &desktopId);
+    Q_INVOKABLE bool isHidden(const QString &desktopId) const;
+    Q_INVOKABLE QString appNameForId(const QString &desktopId) const;
+    Q_INVOKABLE bool hasCustomIcon(const QString &desktopId) const;
+    Q_INVOKABLE void setCustomIcon(const QString &desktopId, const QUrl &iconUrl);
+    Q_INVOKABLE void resetCustomIcon(const QString &desktopId);
+
+    QStringList hiddenApps() const;
 
     Q_INVOKABLE QString nameAt(int row) const;
     Q_INVOKABLE QString iconAt(int row) const;
@@ -121,6 +132,7 @@ Q_SIGNALS:
     void countChanged();
     void anyLaunchingChanged();
     void pinnedChanged();
+    void hiddenAppsChanged();
 
 private Q_SLOTS:
     void refreshProcesses();
@@ -138,6 +150,7 @@ private:
     };
 
     void loadDock();
+    QString iconFor(const DesktopFile &desktop) const;
     QStringList defaultIds() const;
     QString activationPattern(const DesktopFile &desktop) const;
     bool tryActivateExistingWindow(const QString &desktopId);

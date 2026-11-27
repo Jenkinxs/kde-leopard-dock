@@ -115,6 +115,72 @@ void DockConfig::setShelfTaper(qreal factor)
     Q_EMIT shelfTaperChanged();
 }
 
+int DockConfig::dockBottomMargin() const
+{
+    return qBound(0, m_settings.value(QStringLiteral("dockBottomMargin"), 0).toInt(), 400);
+}
+
+void DockConfig::setDockBottomMargin(int margin)
+{
+    margin = qBound(0, margin, 400);
+    if (margin == dockBottomMargin()) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("dockBottomMargin"), margin);
+    Q_EMIT dockBottomMarginChanged();
+}
+
+int DockConfig::minimizeEffect() const
+{
+    return qBound(0, m_settings.value(QStringLiteral("minimizeEffect"), 1).toInt(), 1);
+}
+
+void DockConfig::setMinimizeEffect(int effect)
+{
+    effect = qBound(0, effect, 1);
+    if (effect == minimizeEffect()) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("minimizeEffect"), effect);
+    Q_EMIT minimizeEffectChanged();
+}
+
+QStringList DockConfig::hiddenApps() const
+{
+    return m_settings.value(QStringLiteral("hiddenApps")).toStringList();
+}
+
+void DockConfig::setHiddenApps(const QStringList &ids)
+{
+    m_settings.setValue(QStringLiteral("hiddenApps"), ids);
+}
+
+QString DockConfig::customIcon(const QString &desktopId) const
+{
+    const QVariantMap icons = customIcons();
+    return icons.value(desktopId).toString();
+}
+
+void DockConfig::setCustomIcon(const QString &desktopId, const QString &path)
+{
+    QVariantMap icons = customIcons();
+    icons.insert(desktopId, path);
+    m_settings.setValue(QStringLiteral("customIcons"), icons);
+}
+
+void DockConfig::clearCustomIcon(const QString &desktopId)
+{
+    QVariantMap icons = customIcons();
+    if (icons.remove(desktopId) > 0) {
+        m_settings.setValue(QStringLiteral("customIcons"), icons);
+    }
+}
+
+QVariantMap DockConfig::customIcons() const
+{
+    return m_settings.value(QStringLiteral("customIcons")).toMap();
+}
+
 QStringList DockConfig::pinnedApps() const
 {
     return m_settings.value(QStringLiteral("pinnedApps")).toStringList();

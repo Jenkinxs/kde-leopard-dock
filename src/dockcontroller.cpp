@@ -73,7 +73,7 @@ void DockController::setupLayerShell()
     m_layerShell->setLayer(LayerShellQt::Window::LayerTop);
     m_layerShell->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorBottom));
     m_layerShell->setExclusiveZone(-1);
-    m_layerShell->setMargins(QMargins(0, 0, 0, 0));
+    m_layerShell->setMargins(QMargins(0, 0, 0, m_bottomMargin - m_hiddenOffset));
     m_layerShell->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
 
     // Layer-shell surfaces are sized by the compositor. The QML side computes
@@ -106,7 +106,7 @@ void DockController::positionWindowX11()
     }
     const QRect geo = screen->geometry();
     const int x = geo.x() + (geo.width() - m_window->width()) / 2;
-    const int y = geo.y() + geo.height() - m_window->height() + m_hiddenOffset;
+    const int y = geo.y() + geo.height() - m_window->height() - m_bottomMargin + m_hiddenOffset;
     m_window->setPosition(x, y);
 }
 
@@ -117,7 +117,7 @@ void DockController::setHiddenOffset(int offset)
     }
     m_hiddenOffset = offset;
     if (m_layerShell) {
-        m_layerShell->setMargins(QMargins(0, 0, 0, -m_hiddenOffset));
+        m_layerShell->setMargins(QMargins(0, 0, 0, m_bottomMargin - m_hiddenOffset));
     } else {
         positionWindowX11();
     }
@@ -266,16 +266,59 @@ void DockController::querySmartHideState()
     process->start();
 }
 
-void DockController::setGenieAnimation(bool enabled)
+void DockController::callEffectMethod(const QString &method, const QString &effect)
 {
-    // KWin's built-in Magic Lamp effect provides the macOS-style genie
-    // minimize/restore animation. It is a global KWin effect.
     QDBusMessage message = QDBusMessage::createMethodCall(
         QStringLiteral("org.kde.KWin"), QStringLiteral("/Effects"),
-        QStringLiteral("org.kde.kwin.Effects"),
-        enabled ? QStringLiteral("loadEffect") : QStringLiteral("unloadEffect"));
-    message << QStringLiteral("magiclamp");
+        QStringLiteral("org.kde.kwin.Effects"), method);
+    message << effect;
     QDBusConnection::sessionBus().asyncCall(message, 1000);
+}
+
+void DockController::applyMinimizeEffect()
+{
+    if (!m_genieEnabled) {
+        callEffectMethod(QStringLiteral("unloadEffect"), QStringLiteral("magiclamp"));
+        callEffectMethod(QStringLiteral("unloadEffect"), QStringLiteral("squash"));
+        return;
+    }
+    if (m_minimizeEffect == 1) {
+        callEffectMethod(QStringLiteral("unloadEffect"), QStringLiteral("magiclamp"));
+        callEffectMethod(QStringLiteral("loadEffect"), QStringLiteral("squash"));
+    } else {
+        callEffectMethod(QStringLiteral("unloadEffect"), QStringLiteral("squash"));
+        callEffectMethod(QStringLiteral("loadEffect"), QStringLiteral("magiclamp"));
+    }
+}
+
+void DockController::setGenieAnimation(bool enabled)
+{
+    m_genieEnabled = enabled;
+    applyMinimizeEffect();
+}
+
+void DockController::setMinimizeEffect(int effect)
+{
+    effect = qBound(0, effect, 1);
+    if (effect == m_minimizeEffect) {
+        return;
+    }
+    m_minimizeEffect = effect;
+    applyMinimizeEffect();
+}
+
+void DockController::setDockBottomMargin(int margin)
+{
+    margin = qBound(0, margin, 400);
+    if (margin == m_bottomMargin) {
+        return;
+    }
+    m_bottomMargin = margin;
+    if (m_layerShell) {
+        m_layerShell->setMargins(QMargins(0, 0, 0, m_bottomMargin - m_hiddenOffset));
+    } else {
+        positionWindowX11();
+    }
 }
 
 void DockController::setDockHidden(bool hidden, int surfaceHeight)
@@ -292,7 +335,7 @@ void DockController::setDockHidden(bool hidden, int surfaceHeight)
     // can be revealed again with the pointer, and so negative layer-shell
     // margins never push the whole surface out of reach.
     const int baseHeight = surfaceHeight > 0 ? surfaceHeight : m_window->height();
-    const int target = hidden ? qMax(0, baseHeight - 4) : 0;
+    const int target = hidden ? qMax(0, baseHeight + m_bottomMargin - 4) : 0;
 
     m_hideAnimation->stop();
     m_hideAnimation->setStartValue(m_hiddenOffset);

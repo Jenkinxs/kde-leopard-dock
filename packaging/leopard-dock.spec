@@ -1,5 +1,5 @@
 Name:           leopard-dock-ng
-Version:        1.8.2
+Version:        1.9.0
 Release:        1%{?dist}
 Summary:        A Mac OS X Leopard-style dock for KDE Plasma
 
@@ -25,6 +25,7 @@ Requires:       breeze-icon-theme
 Requires:       hicolor-icon-theme
 Requires:       xdg-utils
 Requires:       kdotool
+Requires:       qt6-qtsvg
 
 %description
 Leopard Dock is a standalone dock for KDE Plasma 6 that recreates the look and
@@ -56,6 +57,13 @@ desktop-file-validate %{buildroot}%{_sysconfdir}/xdg/autostart/leopard-dock-auto
 %doc README.md
 
 %changelog
+* Fri Nov 27 2026 T. Jenkins <tjenkins@localhost> - 1.9.0-1
+- Keep magnified icons inside the shelf, add custom per-app icons, hide apps
+  from the dock, thick dashed engraved divider, configurable dock height, and
+  smarter window selection when minimizing/restoring
+- Add selectable minimize animation (Squash default for clean edges, Magic
+  Lamp genie optional)
+
 * Thu Nov 19 2026 T. Jenkins <tjenkins@localhost> - 1.8.2-1
 - Remove full-width clipped reflection/glare overlays that appeared as a faint
   bar across the glass shelf; soften the remaining icon reflections

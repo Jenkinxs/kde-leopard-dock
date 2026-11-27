@@ -48,6 +48,8 @@ public:
     Q_INVOKABLE void setDockHidden(bool hidden, int surfaceHeight = -1);
     Q_INVOKABLE void setSmartHideMonitoring(bool enabled);
     Q_INVOKABLE void setGenieAnimation(bool enabled);
+    Q_INVOKABLE void setMinimizeEffect(int effect);
+    Q_INVOKABLE void setDockBottomMargin(int margin);
     Q_INVOKABLE void openTrash();
     Q_INVOKABLE void quitDock();
 
@@ -60,6 +62,8 @@ private:
     void positionWindowX11();
     void querySmartHideState();
     void setSmartHideActive(bool active);
+    void applyMinimizeEffect();
+    void callEffectMethod(const QString &method, const QString &effect);
     static bool isWayland();
 
     QPointer<QQuickWindow> m_window;
@@ -76,5 +80,8 @@ private:
     bool m_smartHideMonitoring = false;
     bool m_smartHideActive = false;
     bool m_smartHideQueryRunning = false;
+    bool m_genieEnabled = true;
+    int m_minimizeEffect = 1;
+    int m_bottomMargin = 0;
     int m_hiddenOffset = 0;
 };
