@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Leopard Dock
+Comment=Start the Leopard-style dock
+Exec=leopard-dock
+Icon=leopard-dock
+Terminal=false
+NoDisplay=false
+OnlyShowIn=KDE;
+X-KDE-autostart-after=panel
+X-KDE-autostart-phase=2

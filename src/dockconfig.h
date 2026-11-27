@@ -1,0 +1,59 @@
+#pragma once
+
+#include <QObject>
+#include <QSettings>
+#include <QStringList>
+
+class DockConfig : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(int iconSize READ iconSize WRITE setIconSize NOTIFY iconSizeChanged)
+    Q_PROPERTY(bool magnificationEnabled READ magnificationEnabled WRITE setMagnificationEnabled NOTIFY magnificationEnabledChanged)
+    Q_PROPERTY(bool labelsEnabled READ labelsEnabled WRITE setLabelsEnabled NOTIFY labelsEnabledChanged)
+    Q_PROPERTY(int autoHideMode READ autoHideMode WRITE setAutoHideMode NOTIFY autoHideModeChanged)
+    Q_PROPERTY(bool genieAnimation READ genieAnimation WRITE setGenieAnimation NOTIFY genieAnimationChanged)
+    Q_PROPERTY(qreal shelfThickness READ shelfThickness WRITE setShelfThickness NOTIFY shelfThicknessChanged)
+    Q_PROPERTY(qreal shelfTaper READ shelfTaper WRITE setShelfTaper NOTIFY shelfTaperChanged)
+    Q_PROPERTY(qreal maxScale READ maxScale CONSTANT)
+
+public:
+    explicit DockConfig(QObject *parent = nullptr);
+
+    int iconSize() const;
+    void setIconSize(int size);
+
+    bool magnificationEnabled() const;
+    void setMagnificationEnabled(bool enabled);
+
+    bool labelsEnabled() const;
+    void setLabelsEnabled(bool enabled);
+
+    int autoHideMode() const;
+    void setAutoHideMode(int mode);
+
+    bool genieAnimation() const;
+    void setGenieAnimation(bool enabled);
+
+    qreal shelfThickness() const;
+    void setShelfThickness(qreal factor);
+
+    qreal shelfTaper() const;
+    void setShelfTaper(qreal factor);
+
+    qreal maxScale() const { return 1.75; }
+
+    QStringList pinnedApps() const;
+    void setPinnedApps(const QStringList &ids);
+
+signals:
+    void iconSizeChanged();
+    void magnificationEnabledChanged();
+    void labelsEnabledChanged();
+    void autoHideModeChanged();
+    void genieAnimationChanged();
+    void shelfThicknessChanged();
+    void shelfTaperChanged();
+
+private:
+    QSettings m_settings;
+};

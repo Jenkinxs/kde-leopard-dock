@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Leopard Dock
+GenericName=Dock
+Comment=A Mac OS X Leopard-style dock for KDE Plasma
+Exec=leopard-dock
+Icon=leopard-dock
+Terminal=false
+Categories=Utility;
+Keywords=dock;launcher;macos;leopard;
+StartupNotify=false
