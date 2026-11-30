@@ -309,7 +309,7 @@ void DockController::setMinimizeEffect(int effect)
 
 void DockController::setDockBottomMargin(int margin)
 {
-    margin = qBound(0, margin, 400);
+    margin = qBound(-200, margin, 400);
     if (margin == m_bottomMargin) {
         return;
     }

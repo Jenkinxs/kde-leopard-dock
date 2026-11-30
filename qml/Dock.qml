@@ -18,10 +18,17 @@ Window {
     readonly property int appCount: appModel.count
     readonly property int sepWidth: Math.max(10, Math.round(iconSize * 0.3))
     readonly property real contentWidth: appCount * slot + sepWidth + iconSize
-    readonly property real shelfWidth: Math.max(132, contentWidth + 2 * shelfPad)
+    readonly property real baseShelfWidth: Math.max(132, contentWidth + 2 * shelfPad)
     readonly property real shelfHeight: Math.max(10, Math.round(iconSize * dockConfig.shelfThickness))
     readonly property int iconBottom: Math.max(4, Math.round(shelfHeight * 0.58))
     readonly property real maxScale: dockConfig.maxScale
+    // While magnifying, the glass grows just enough for the expanded row. The
+    // window is centred by the compositor, so this widens the shelf equally on
+    // both sides; content is shifted by the same amount locally to stay put on
+    // screen.
+    readonly property real magnificationHeadroom: (effectiveHovered && dockConfig.magnificationEnabled)
+        ? (appCount * slot + iconSize) * (maxScale - 1.0) : 0
+    readonly property real shelfWidth: baseShelfWidth + 2 * magnificationHeadroom
     readonly property real bounceHeight: iconSize * 0.42
     readonly property int labelHeight: 22
     readonly property int menuRowHeight: 27
@@ -33,7 +40,7 @@ Window {
     readonly property int hiddenAppsCount: appModel.hiddenApps.length
     readonly property int hiddenAppsHeight: hiddenAppsCount > 0
         ? 28 + Math.min(4, hiddenAppsCount) * 24 : 0
-    readonly property int settingsHeight: 450 + hiddenAppsHeight
+    readonly property int settingsHeight: 504 + hiddenAppsHeight
 
     readonly property real windowBaseHeight: Math.max(shelfHeight + 8,
                                                       iconSize + iconBottom + 6)
@@ -109,9 +116,10 @@ Window {
     }
 
     function baseCenter(i) {
+        var left = shelfX + shelfPad + magnificationHeadroom
         if (i < appCount)
-            return shelfX + shelfPad + i * slot + gap / 2 + iconSize / 2
-        return shelfX + shelfPad + appCount * slot + sepWidth + iconSize / 2
+            return left + i * slot + gap / 2 + iconSize / 2
+        return left + appCount * slot + sepWidth + iconSize / 2
     }
 
     function scaleAt(i) {
@@ -139,33 +147,24 @@ Window {
             totalExtra += slot * (scales[i] - 1.0)
         totalExtra += iconSize * (scales[appCount] - 1.0)
 
-        var left = shelfX + shelfPad
+        var left = shelfX + shelfPad + magnificationHeadroom
         var u = Math.min(1.0, Math.max(0.0, (pointerX - left) / Math.max(1.0, contentWidth)))
         var shift = -totalExtra * u
-
-        var minCx = shelfX + 2
-        var maxCx = shelfX + shelfWidth - 2
-        function clampIcon(cx, scale) {
-            var half = iconSize * scale / 2.0
-            if (maxCx - half < minCx + half)
-                return (minCx + maxCx) / 2.0
-            return Math.min(maxCx - half, Math.max(minCx + half, cx))
-        }
 
         var layout = []
         var running = 0.0
         for (i = 0; i < appCount; ++i) {
             var cx = baseCenter(i) + running + slot * (scales[i] - 1.0) / 2.0 + shift
-            cx = clampIcon(cx, scales[i])
             layout.push({ cx: cx, scale: scales[i] })
             running += slot * (scales[i] - 1.0)
         }
-        var trashCx = shelfX + shelfPad + appCount * slot + sepWidth + iconSize / 2.0
-                      + running + iconSize * (scales[appCount] - 1.0) / 2.0 + shift
-        trashCx = clampIcon(trashCx, scales[appCount])
+        var trashCx = shelfX + shelfPad + magnificationHeadroom + appCount * slot + sepWidth
+                       + iconSize / 2.0 + running
+                       + iconSize * (scales[appCount] - 1.0) / 2.0 + shift
         layout.push({ cx: trashCx, scale: scales[appCount] })
         itemLayout = layout
-        separatorCx = shelfX + shelfPad + appCount * slot + sepWidth / 2.0 + running + shift
+        separatorCx = shelfX + shelfPad + magnificationHeadroom + appCount * slot + sepWidth / 2.0
+                      + running + shift
 
         recomputeHovered()
     }
@@ -478,6 +477,48 @@ Window {
             readonly property real lipHeight: Math.max(4, Math.round(height * 0.22))
             readonly property real frontY: height - lipHeight
             readonly property real backInset: Math.min(80, Math.max(0, width * dockConfig.shelfTaper))
+            readonly property real grooveX: win.separatorCx - win.shelfX
+            readonly property real grooveWidth: Math.max(6, Math.round(win.iconSize * 0.11))
+
+            onGrooveXChanged: {
+                shelfBack.requestPaint()
+                shelfFront.requestPaint()
+            }
+            onGrooveWidthChanged: {
+                shelfBack.requestPaint()
+                shelfFront.requestPaint()
+            }
+
+            // Dashed groove cut into the glass itself. Both canvases call this
+            // with the slice they paint (top plane / front face) so the marks
+            // live in the shelf texture rather than floating above the icons.
+            function paintGroove(ctx, top, bottom) {
+                var x = grooveX
+                var w = grooveWidth
+                if (!isFinite(x) || x - w / 2 < 2 || x + w / 2 > width - 2)
+                    return
+                var H = height
+                var dash = Math.max(5, Math.round(H * 0.16))
+                var gap = Math.max(4, Math.round(H * 0.12))
+                var left = Math.round(x - w / 2)
+                for (var y0 = 0; y0 < H; y0 += dash + gap) {
+                    var y = Math.max(y0, top)
+                    var yEnd = Math.min(y0 + dash, bottom)
+                    if (yEnd <= y)
+                        continue
+                    var shade = ctx.createLinearGradient(left, 0, left + w, 0)
+                    shade.addColorStop(0.00, "rgba(16,22,28,0.30)")
+                    shade.addColorStop(0.32, "rgba(4,8,12,0.44)")
+                    shade.addColorStop(0.70, "rgba(8,12,16,0.34)")
+                    shade.addColorStop(1.00, "rgba(255,255,255,0.34)")
+                    ctx.fillStyle = shade
+                    ctx.fillRect(left, y, w, yEnd - y)
+                    ctx.fillStyle = "rgba(0,0,0,0.18)"
+                    ctx.fillRect(left, y, 1, yEnd - y)
+                    ctx.fillStyle = "rgba(255,255,255,0.40)"
+                    ctx.fillRect(left + w - 1, y, 1, yEnd - y)
+                }
+            }
 
             // Soft ambient shadow. Sharp-edged to match the slab.
             Rectangle {
@@ -575,6 +616,8 @@ Window {
                     ctx.fillRect(0, frontY - 2, W, 2)
                     ctx.fillStyle = "rgba(255,255,255,0.55)"
                     ctx.fillRect(0, frontY - 1, W, 1)
+
+                    shelfLayer.paintGroove(ctx, 0, frontY)
 
                     ctx.restore()
                 }
@@ -693,6 +736,9 @@ Window {
                     ctx.fillRect(0, H - 2, W, 1)
                     ctx.fillStyle = "rgba(255,255,255,0.45)"
                     ctx.fillRect(0, H - 1, W, 1)
+
+                    shelfLayer.paintGroove(ctx, frontY, H)
+
                     ctx.restore()
 
                     ctx.save()
@@ -728,37 +774,6 @@ Window {
                 onHeightChanged: requestPaint()
                 Component.onCompleted: requestPaint()
             }
-        }
-
-        // ---- dashed, engraved divider on the glass -------------------------
-        Canvas {
-            id: dockSeparator
-            x: win.separatorCx - width / 2
-            y: win.height - win.shelfHeight + Math.round((win.shelfHeight - height) / 2)
-            width: Math.max(5, Math.round(win.iconSize * 0.08))
-            height: Math.max(12, Math.round(win.shelfHeight * 0.64))
-            z: 4
-            onPaint: {
-                var ctx = getContext("2d")
-                var W = width
-                var H = height
-                ctx.clearRect(0, 0, W, H)
-                var dash = Math.max(5, Math.round(H * 0.15))
-                var gap = Math.max(4, Math.round(H * 0.11))
-                for (var y = 0; y < H; y += dash + gap) {
-                    var h = Math.min(dash, H - y)
-                    // Engraved groove: dark core, subtle light lower edge.
-                    ctx.fillStyle = "rgba(8, 12, 16, 0.40)"
-                    ctx.fillRect(1, y, W - 2, h)
-                    ctx.fillStyle = "rgba(0, 0, 0, 0.22)"
-                    ctx.fillRect(0, y, 1, h)
-                    ctx.fillStyle = "rgba(255, 255, 255, 0.26)"
-                    ctx.fillRect(W - 1, y, 1, h)
-                }
-            }
-            onWidthChanged: requestPaint()
-            onHeightChanged: requestPaint()
-            Component.onCompleted: requestPaint()
         }
 
         // ---- app icons ----------------------------------------------------
@@ -1280,6 +1295,15 @@ Window {
                     onEdited: (v) => dockConfig.iconSize = Math.round(v)
                 }
 
+                SettingSlider {
+                    title: qsTr("Magnification zoom")
+                    value: dockConfig.maxScale
+                    fromValue: 1.05
+                    toValue: 1.75
+                    valueText: Math.round(dockConfig.maxScale * 100) + "%"
+                    onEdited: (v) => dockConfig.maxScale = v
+                }
+
                 SettingChoice {
                     title: qsTr("Auto-hide")
                     options: [qsTr("Never"), qsTr("Always"), qsTr("Smart")]
@@ -1296,10 +1320,10 @@ Window {
                 }
 
                 SettingSlider {
-                    title: qsTr("Dock height (pixels above screen bottom)")
+                    title: qsTr("Dock height (negative = lower)")
                     value: dockConfig.dockBottomMargin
-                    fromValue: 0
-                    toValue: 300
+                    fromValue: -200
+                    toValue: 400
                     valueText: Math.round(dockConfig.dockBottomMargin) + " px"
                     onEdited: (v) => dockConfig.dockBottomMargin = Math.round(v)
                 }
@@ -1397,6 +1421,7 @@ Window {
                         dockConfig.shelfThickness = 0.40
                         dockConfig.shelfTaper = 0.04
                         dockConfig.iconSize = 56
+                        dockConfig.maxScale = 1.30
                         dockConfig.autoHideMode = 2
                         dockConfig.genieAnimation = true
                         dockConfig.minimizeEffect = 1
@@ -1561,7 +1586,12 @@ Window {
     onPointerXChanged: recomputeLayout()
     onEffectiveHoveredChanged: recomputeLayout()
     onAppCountChanged: recomputeLayout()
-    onIconSizeChanged: recomputeLayout()
+    onIconSizeChanged: {
+        recomputeLayout()
+        shelfBack.requestPaint()
+        shelfFront.requestPaint()
+    }
+    onMaxScaleChanged: recomputeLayout()
     onShelfXChanged: recomputeLayout()
     onShelfPadChanged: recomputeLayout()
     onSepWidthChanged: recomputeLayout()
@@ -1572,6 +1602,7 @@ Window {
     Connections {
         target: dockConfig
         function onMagnificationEnabledChanged() { win.recomputeLayout() }
+        function onMaxScaleChanged() { win.recomputeLayout() }
         function onLabelsEnabledChanged() { win.recomputeLayout() }
         function onShelfThicknessChanged() { shelfBack.requestPaint(); shelfFront.requestPaint() }
         function onShelfTaperChanged() { shelfBack.requestPaint(); shelfFront.requestPaint() }

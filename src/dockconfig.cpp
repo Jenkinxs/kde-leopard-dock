@@ -117,17 +117,32 @@ void DockConfig::setShelfTaper(qreal factor)
 
 int DockConfig::dockBottomMargin() const
 {
-    return qBound(0, m_settings.value(QStringLiteral("dockBottomMargin"), 0).toInt(), 400);
+    return qBound(-200, m_settings.value(QStringLiteral("dockBottomMargin"), 0).toInt(), 400);
 }
 
 void DockConfig::setDockBottomMargin(int margin)
 {
-    margin = qBound(0, margin, 400);
+    margin = qBound(-200, margin, 400);
     if (margin == dockBottomMargin()) {
         return;
     }
     m_settings.setValue(QStringLiteral("dockBottomMargin"), margin);
     Q_EMIT dockBottomMarginChanged();
+}
+
+qreal DockConfig::maxScale() const
+{
+    return qBound(1.05, m_settings.value(QStringLiteral("maxScale"), 1.30).toDouble(), 1.75);
+}
+
+void DockConfig::setMaxScale(qreal scale)
+{
+    scale = qBound(1.05, scale, 1.75);
+    if (qFuzzyCompare(scale, maxScale())) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("maxScale"), scale);
+    Q_EMIT maxScaleChanged();
 }
 
 int DockConfig::minimizeEffect() const

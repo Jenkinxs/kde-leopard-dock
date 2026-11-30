@@ -12,11 +12,14 @@ it falls back to a frameless always-on-top window pinned to the bottom centre.
   sharp glass edges, and full-height mirror reflections; icons sit high and
   protrude above the shelf.
 * Dock Appearance panel with live sliders for shelf thickness, shelf taper
-  (perspective/shape), icon size, and the dock's height above the screen bottom,
-  plus auto-hide and minimize-animation controls.
-* Fish-eye magnification that follows the pointer, with Leopard-style name labels
-  and icons clamped so they never extend outside the glass shelf.
-* Thick, dashed, engraved separator between applications and the trash can.
+  (perspective/shape), icon size, magnification zoom, and the dock's height
+  relative to the screen bottom (including negative values), plus auto-hide and
+  minimize-animation controls.
+* Fish-eye magnification that follows the pointer, with Leopard-style name
+  labels. The glass shelf widens while magnifying so enlarged icons stay on it;
+  the zoom amount is configurable (130% by default).
+* Thick, dashed separator etched into the glass shelf itself between
+  applications and the trash can.
 * Launch bounce animation, shown until the application has started.
 * Glowing running indicators below running applications.
 * Running applications that are not pinned appear automatically while they
@@ -34,7 +37,7 @@ it falls back to a frameless always-on-top window pinned to the bottom centre.
   whether they are pinned.
 * Dock size / magnification / label / appearance / behavior settings, persisted
   in `~/.config/leopard-dockrc` (keys `shelfThickness`, `shelfTaper`, `iconSize`,
-  `autoHideMode`, `genieAnimation`, `minimizeEffect`, `dockBottomMargin`,
+  `autoHideMode`, `genieAnimation`, `minimizeEffect`, `maxScale`, `dockBottomMargin`,
   `hiddenApps`, `customIcons`).
 * **Smart auto-hide** by default: the dock stays visible on the desktop and
   hides while any regular app window is maximized or fullscreen. Never and
@@ -65,11 +68,11 @@ cmake --build build -j"$(nproc)"
 
 ```sh
 mkdir -p ~/rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-tar -czf ~/rpmbuild/SOURCES/leopard-dock-ng-1.9.0.tar.gz \
-    --transform 's,^leopard-dock,leopard-dock-1.9.0,' \
+tar -czf ~/rpmbuild/SOURCES/leopard-dock-ng-1.10.0.tar.gz \
+    --transform 's,^leopard-dock,leopard-dock-1.10.0,' \
     --exclude .git --exclude build --exclude '*.tar.gz' --exclude '*.rpm' leopard-dock
 rpmbuild -ba packaging/leopard-dock.spec
-sudo dnf install ~/rpmbuild/RPMS/x86_64/leopard-dock-ng-1.9.0-1.fc44.x86_64.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/leopard-dock-ng-1.10.0-1.fc44.x86_64.rpm
 ```
 
 The package installs:
@@ -85,24 +88,25 @@ The package installs:
 * Right click an icon: show/close/new-window actions, keep a running app,
   hide it from the dock, change or reset its icon, or remove a pinned app.
 * Right click the dock background: add apps, open **Dock Appearance…** to adjust
-  shelf thickness/taper, icon size, dock height, auto-hide mode
-  (Never/Always/Smart), minimize animation, hidden applications, magnification
-  and labels, reset the dock, or quit.
+  shelf thickness/taper, icon size, magnification zoom, dock height
+  (negative values move it lower), auto-hide mode (Never/Always/Smart),
+  minimize animation, hidden applications, magnification and labels, reset the
+  dock, or quit.
 * Left click the trash can: open the KDE trash in Dolphin.
 
 Settings are stored in `~/.config/leopard-dockrc`. Appearance defaults: shelf
 thickness 40% of the icon size (about 22 px at the default 56 px icons), taper 4%,
-icon size 56 px. Auto-hide defaults to Smart; the minimize animation defaults to
-Squash and the dock height offset is 0 px.
+icon size 56 px and magnification zoom 130%. Auto-hide defaults to Smart; the
+minimize animation defaults to Squash and the dock height offset is 0 px.
 
 ## Version snapshots
 
 Every release is archived under `~/leopard-dock-versions/<version>-<release>/`
-(source snapshot plus RPM) and tagged in git (`v1.8.2-1`, `v1.9.0-1`, …).
+(source snapshot plus RPM) and tagged in git (`v1.8.2-1`, `v1.9.0-1`, `v1.10.0-1`, …).
 After building an RPM, save the new version with:
 
 ```sh
-./packaging/save-version.sh 1.9.0 1
+./packaging/save-version.sh 1.10.0 1
 ```
 
 ## Known limitations

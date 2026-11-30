@@ -16,7 +16,7 @@ class DockConfig : public QObject
     Q_PROPERTY(qreal shelfTaper READ shelfTaper WRITE setShelfTaper NOTIFY shelfTaperChanged)
     Q_PROPERTY(int dockBottomMargin READ dockBottomMargin WRITE setDockBottomMargin NOTIFY dockBottomMarginChanged)
     Q_PROPERTY(int minimizeEffect READ minimizeEffect WRITE setMinimizeEffect NOTIFY minimizeEffectChanged)
-    Q_PROPERTY(qreal maxScale READ maxScale CONSTANT)
+    Q_PROPERTY(qreal maxScale READ maxScale WRITE setMaxScale NOTIFY maxScaleChanged)
 
 public:
     explicit DockConfig(QObject *parent = nullptr);
@@ -48,7 +48,8 @@ public:
     int minimizeEffect() const;     // 0 = Magic Lamp (genie), 1 = Squash
     void setMinimizeEffect(int effect);
 
-    qreal maxScale() const { return 1.75; }
+    qreal maxScale() const;           // maximum magnification factor
+    void setMaxScale(qreal scale);
 
     QStringList hiddenApps() const;
     void setHiddenApps(const QStringList &ids);
@@ -71,6 +72,7 @@ signals:
     void shelfTaperChanged();
     void dockBottomMarginChanged();
     void minimizeEffectChanged();
+    void maxScaleChanged();
 
 private:
     QSettings m_settings;
