@@ -23,9 +23,9 @@ Window {
     readonly property int iconBottom: Math.max(4, Math.round(shelfHeight * 0.58))
     readonly property real maxScale: dockConfig.maxScale
     // Extra width added to each side of the shelf while magnifying. The window
-    // is centred by the compositor, so growing this widens the shelf equally on
-    // both sides; content is shifted by the same amount locally to stay put on
-    // screen. It animates so the glass eases out instead of snapping wide.
+    // stays a fixed size (with transparent side margins), so the glass grows
+    // in place under the pointer instead of resizing and recentring the
+    // surface. It animates so the glass eases out instead of snapping wide.
     property real extraWiden: 0
     Behavior on extraWiden {
         NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
@@ -47,7 +47,7 @@ Window {
     readonly property real windowBaseHeight: Math.max(shelfHeight + 8,
                                                       iconSize + iconBottom + 6)
 
-    readonly property int requestedWidth: Math.round(Math.max(shelfWidth + 2 * sideMargin,
+    readonly property int requestedWidth: Math.round(Math.max(baseShelfWidth + 2 * sideMargin,
                                                               pickerOpen ? pickerFixedWidth + 40 : 0,
                                                               settingsOpen ? settingsWidth + 40 : 0))
     readonly property int requestedHeight: Math.round(windowBaseHeight + topExtra)
@@ -56,6 +56,8 @@ Window {
     height: requestedHeight
 
     readonly property real shelfX: (width - shelfWidth) / 2
+    // Content is centred in the window and does not move as the shelf grows.
+    readonly property real layoutLeft: (width - contentWidth) / 2
     readonly property real shelfY: height - shelfHeight
     readonly property real baselineY: height - iconBottom
 
@@ -117,11 +119,10 @@ Window {
         return "image://themeicon/" + iconName
     }
 
-    // Base (unmagnified) icon centres. Magnification is computed against these
-    // coordinates, then the whole row is shifted locally by extraWiden so it
-    // stays in the same place on screen while the shelf grows around it.
+    // Base (unmagnified) icon centres. The row is laid out in fixed window
+    // coordinates; only the glass around it grows while magnifying.
     function baseCenter(i) {
-        var left = shelfX + shelfPad
+        var left = layoutLeft
         if (i < appCount)
             return left + i * slot + gap / 2 + iconSize / 2
         return left + appCount * slot + sepWidth + iconSize / 2
@@ -152,7 +153,7 @@ Window {
             totalExtra += slot * (scales[i] - 1.0)
         totalExtra += iconSize * (scales[appCount] - 1.0)
 
-        var left = shelfX + shelfPad
+        var left = layoutLeft
         var u = Math.min(1.0, Math.max(0.0, (pointerX - left) / Math.max(1.0, contentWidth)))
         var shift = -totalExtra * u
 
@@ -163,7 +164,7 @@ Window {
         for (i = 0; i < appCount; ++i) {
             var rel = i * slot + gap / 2 + iconSize / 2 + running
                       + slot * (scales[i] - 1.0) / 2.0 + shift
-            var cx = left + extraWiden + rel
+            var cx = left + rel
             layout.push({ cx: cx, scale: scales[i] })
             minRel = Math.min(minRel, rel - iconSize * scales[i] / 2.0)
             maxRel = Math.max(maxRel, rel + iconSize * scales[i] / 2.0)
@@ -171,12 +172,12 @@ Window {
         }
         var trashRel = appCount * slot + sepWidth + iconSize / 2.0 + running
                        + iconSize * (scales[appCount] - 1.0) / 2.0 + shift
-        var trashCx = left + extraWiden + trashRel
+        var trashCx = left + trashRel
         layout.push({ cx: trashCx, scale: scales[appCount] })
         minRel = Math.min(minRel, trashRel - iconSize * scales[appCount] / 2.0)
         maxRel = Math.max(maxRel, trashRel + iconSize * scales[appCount] / 2.0)
         itemLayout = layout
-        separatorCx = left + extraWiden + appCount * slot + sepWidth / 2.0 + running + shift
+        separatorCx = left + appCount * slot + sepWidth / 2.0 + running + shift
 
         if (updateWiden !== false) {
             var target = 0.0
@@ -187,6 +188,9 @@ Window {
                 target = Math.max(0.0,
                     2.0 - shelfPad - minRel,
                     shelfPad + maxRel - baseShelfWidth + 2.0)
+                // Never grow past the transparent margin already reserved for
+                // the dock surface; that keeps the window itself fixed.
+                target = Math.min(target, Math.max(0.0, sideMargin - 8.0))
             }
             if (Math.abs(target - extraWiden) > 0.05)
                 extraWiden = target
@@ -420,10 +424,7 @@ Window {
                         autoHideTimer.start()
                 }
             }
-            // The shelf shifts its contents by extraWiden while the compositor
-            // recentres the window by the same amount, so subtract it to get a
-            // screen-stable coordinate for magnification.
-            onPointChanged: win.rawPointerX = point.position.x - win.extraWiden
+            onPointChanged: win.rawPointerX = point.position.x
         }
 
         Timer {
@@ -1615,14 +1616,13 @@ Window {
     onPointerXChanged: recomputeLayout(true)
     onEffectiveHoveredChanged: recomputeLayout(true)
     onAppCountChanged: recomputeLayout(true)
-    onExtraWidenChanged: recomputeLayout(false)
     onIconSizeChanged: {
         recomputeLayout(true)
         shelfBack.requestPaint()
         shelfFront.requestPaint()
     }
     onMaxScaleChanged: recomputeLayout(true)
-    onShelfXChanged: recomputeLayout(false)
+    onLayoutLeftChanged: recomputeLayout(false)
     onShelfPadChanged: recomputeLayout(true)
     onSepWidthChanged: recomputeLayout(true)
 
