@@ -32,7 +32,7 @@ int main(int argc, char *argv[])
     app.setApplicationDisplayName(QStringLiteral("Leopard Dock"));
     app.setOrganizationName(QStringLiteral("leopard-dock"));
     app.setDesktopFileName(QStringLiteral("leopard-dock"));
-    app.setApplicationVersion(QStringLiteral("1.10.2"));
+    app.setApplicationVersion(QStringLiteral("1.10.3"));
 
     // Headless/offscreen sessions have no platform theme, and some minimal
     // sessions do not provide an icon theme either. Build the icon search

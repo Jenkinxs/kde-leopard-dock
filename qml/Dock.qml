@@ -89,8 +89,12 @@ Window {
     readonly property bool autoHideActive: dockConfig.autoHideMode === 1
         || (dockConfig.autoHideMode === 2 && dockController.smartHideActive)
 
-    readonly property real hoverExtra: effectiveHovered
-        ? (iconSize * (maxScale - 1) + labelHeight + 26 + (appModel.anyLaunching ? bounceHeight : 0)) : 0
+    // Reserve the space needed above the icons at all times. Changing the
+    // surface height while hovering makes the compositor stretch the previous
+    // frame, which shows up as the icons stretching vertically during rapid
+    // hover transitions.
+    readonly property real hoverExtra: iconSize * (maxScale - 1) + labelHeight + 26
+        + (appModel.anyLaunching ? bounceHeight : 0)
     readonly property real bounceExtra: appModel.anyLaunching ? (bounceHeight + 18) : 0
     readonly property real menuExtra: menuOpen ? (menuHeight + 24) : 0
     readonly property real pickerExtra: pickerOpen ? (pickerHeight + 24) : 0
@@ -945,8 +949,9 @@ Window {
                                          ? win.itemLayout[win.hoveredIndex] : null
             readonly property real iconScale: entry ? entry.scale : 1
 
-            visible: opacity > 0.01
-            opacity: (win.effectiveHovered && win.hoveredIndex >= 0 && dockConfig.labelsEnabled) ? 1 : 0
+            visible: opacity > 0.01 && labelText.implicitWidth > 0
+            opacity: (win.effectiveHovered && win.hoveredIndex >= 0
+                      && win.hoveredTitle.length > 0 && dockConfig.labelsEnabled) ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 90 } }
 
             width: Math.min(220, labelText.implicitWidth + 22)

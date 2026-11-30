@@ -1,5 +1,5 @@
 Name:           leopard-dock-ng
-Version:        1.10.2
+Version:        1.10.3
 Release:        1%{?dist}
 Summary:        A Mac OS X Leopard-style dock for KDE Plasma
 
@@ -57,6 +57,12 @@ desktop-file-validate %{buildroot}%{_sysconfdir}/xdg/autostart/leopard-dock-auto
 %doc README.md
 
 %changelog
+* Mon Nov 30 2026 T. Jenkins <tjenkins@localhost> - 1.10.3-1
+- Keep the dock surface height fixed while hovering so the compositor no
+  longer stretches the previous frame (visible as vertically stretched icons)
+- Suppress the hover label until it has text, preventing a blank rounded square
+  from flashing at the edge of the dock
+
 * Mon Nov 30 2026 T. Jenkins <tjenkins@localhost> - 1.10.2-1
 - Fix stretching and snapping during rapid hover by growing the glass inside
   the fixed dock surface instead of resizing and recentring the window
