@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(leopard-dock VERSION 1.10.0 LANGUAGES CXX)
+project(leopard-dock VERSION 1.10.1 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 

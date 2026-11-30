@@ -22,13 +22,15 @@ Window {
     readonly property real shelfHeight: Math.max(10, Math.round(iconSize * dockConfig.shelfThickness))
     readonly property int iconBottom: Math.max(4, Math.round(shelfHeight * 0.58))
     readonly property real maxScale: dockConfig.maxScale
-    // While magnifying, the glass grows just enough for the expanded row. The
-    // window is centred by the compositor, so this widens the shelf equally on
+    // Extra width added to each side of the shelf while magnifying. The window
+    // is centred by the compositor, so growing this widens the shelf equally on
     // both sides; content is shifted by the same amount locally to stay put on
-    // screen.
-    readonly property real magnificationHeadroom: (effectiveHovered && dockConfig.magnificationEnabled)
-        ? (appCount * slot + iconSize) * (maxScale - 1.0) : 0
-    readonly property real shelfWidth: baseShelfWidth + 2 * magnificationHeadroom
+    // screen. It animates so the glass eases out instead of snapping wide.
+    property real extraWiden: 0
+    Behavior on extraWiden {
+        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+    }
+    readonly property real shelfWidth: baseShelfWidth + 2 * extraWiden
     readonly property real bounceHeight: iconSize * 0.42
     readonly property int labelHeight: 22
     readonly property int menuRowHeight: 27
@@ -115,8 +117,11 @@ Window {
         return "image://themeicon/" + iconName
     }
 
+    // Base (unmagnified) icon centres. Magnification is computed against these
+    // coordinates, then the whole row is shifted locally by extraWiden so it
+    // stays in the same place on screen while the shelf grows around it.
     function baseCenter(i) {
-        var left = shelfX + shelfPad + magnificationHeadroom
+        var left = shelfX + shelfPad
         if (i < appCount)
             return left + i * slot + gap / 2 + iconSize / 2
         return left + appCount * slot + sepWidth + iconSize / 2
@@ -135,7 +140,7 @@ Window {
         return 1.0 + (maxScale - 1.0) * f
     }
 
-    function recomputeLayout() {
+    function recomputeLayout(updateWiden) {
         var count = appCount + 1
         var scales = []
         var i
@@ -147,24 +152,45 @@ Window {
             totalExtra += slot * (scales[i] - 1.0)
         totalExtra += iconSize * (scales[appCount] - 1.0)
 
-        var left = shelfX + shelfPad + magnificationHeadroom
+        var left = shelfX + shelfPad
         var u = Math.min(1.0, Math.max(0.0, (pointerX - left) / Math.max(1.0, contentWidth)))
         var shift = -totalExtra * u
 
         var layout = []
         var running = 0.0
+        var minRel = Infinity
+        var maxRel = -Infinity
         for (i = 0; i < appCount; ++i) {
-            var cx = baseCenter(i) + running + slot * (scales[i] - 1.0) / 2.0 + shift
+            var rel = i * slot + gap / 2 + iconSize / 2 + running
+                      + slot * (scales[i] - 1.0) / 2.0 + shift
+            var cx = left + extraWiden + rel
             layout.push({ cx: cx, scale: scales[i] })
+            minRel = Math.min(minRel, rel - iconSize * scales[i] / 2.0)
+            maxRel = Math.max(maxRel, rel + iconSize * scales[i] / 2.0)
             running += slot * (scales[i] - 1.0)
         }
-        var trashCx = shelfX + shelfPad + magnificationHeadroom + appCount * slot + sepWidth
-                       + iconSize / 2.0 + running
+        var trashRel = appCount * slot + sepWidth + iconSize / 2.0 + running
                        + iconSize * (scales[appCount] - 1.0) / 2.0 + shift
+        var trashCx = left + extraWiden + trashRel
         layout.push({ cx: trashCx, scale: scales[appCount] })
+        minRel = Math.min(minRel, trashRel - iconSize * scales[appCount] / 2.0)
+        maxRel = Math.max(maxRel, trashRel + iconSize * scales[appCount] / 2.0)
         itemLayout = layout
-        separatorCx = shelfX + shelfPad + magnificationHeadroom + appCount * slot + sepWidth / 2.0
-                      + running + shift
+        separatorCx = left + extraWiden + appCount * slot + sepWidth / 2.0 + running + shift
+
+        if (updateWiden !== false) {
+            var target = 0.0
+            if (baseShelfWidth > 0 && effectiveHovered && dockConfig.magnificationEnabled) {
+                // The shelf grows only as far as needed to keep the magnified
+                // icons off its edges (2 px inset). The left term covers icons
+                // overhanging the left edge; the right term covers the rest.
+                target = Math.max(0.0,
+                    2.0 - shelfPad - minRel,
+                    shelfPad + maxRel - baseShelfWidth + 2.0)
+            }
+            if (Math.abs(target - extraWiden) > 0.05)
+                extraWiden = target
+        }
 
         recomputeHovered()
     }
@@ -394,7 +420,10 @@ Window {
                         autoHideTimer.start()
                 }
             }
-            onPointChanged: win.rawPointerX = point.position.x
+            // The shelf shifts its contents by extraWiden while the compositor
+            // recentres the window by the same amount, so subtract it to get a
+            // screen-stable coordinate for magnification.
+            onPointChanged: win.rawPointerX = point.position.x - win.extraWiden
         }
 
         Timer {
@@ -1583,27 +1612,27 @@ Window {
     }
 
     // ---------------------------------------------------------------- updates
-    onPointerXChanged: recomputeLayout()
-    onEffectiveHoveredChanged: recomputeLayout()
-    onAppCountChanged: recomputeLayout()
+    onPointerXChanged: recomputeLayout(true)
+    onEffectiveHoveredChanged: recomputeLayout(true)
+    onAppCountChanged: recomputeLayout(true)
+    onExtraWidenChanged: recomputeLayout(false)
     onIconSizeChanged: {
-        recomputeLayout()
+        recomputeLayout(true)
         shelfBack.requestPaint()
         shelfFront.requestPaint()
     }
-    onMaxScaleChanged: recomputeLayout()
-    onShelfXChanged: recomputeLayout()
-    onShelfPadChanged: recomputeLayout()
-    onSepWidthChanged: recomputeLayout()
-    onWidthChanged: recomputeLayout()
+    onMaxScaleChanged: recomputeLayout(true)
+    onShelfXChanged: recomputeLayout(false)
+    onShelfPadChanged: recomputeLayout(true)
+    onSepWidthChanged: recomputeLayout(true)
 
     onAutoHideActiveChanged: applyAutoHidePolicy()
 
     Connections {
         target: dockConfig
-        function onMagnificationEnabledChanged() { win.recomputeLayout() }
-        function onMaxScaleChanged() { win.recomputeLayout() }
-        function onLabelsEnabledChanged() { win.recomputeLayout() }
+        function onMagnificationEnabledChanged() { win.recomputeLayout(true) }
+        function onMaxScaleChanged() { win.recomputeLayout(true) }
+        function onLabelsEnabledChanged() { win.recomputeLayout(false) }
         function onShelfThicknessChanged() { shelfBack.requestPaint(); shelfFront.requestPaint() }
         function onShelfTaperChanged() { shelfBack.requestPaint(); shelfFront.requestPaint() }
         function onAutoHideModeChanged() {
@@ -1640,7 +1669,7 @@ Window {
     onRequestedHeightChanged: dockController.setDesiredSurfaceSize(requestedWidth, requestedHeight)
 
     Component.onCompleted: {
-        recomputeLayout()
+        recomputeLayout(true)
         dockController.setDesiredSurfaceSize(requestedWidth, requestedHeight)
         dockController.setSmartHideMonitoring(dockConfig.autoHideMode === 2)
         dockController.setMinimizeEffect(dockConfig.minimizeEffect)

@@ -1,5 +1,5 @@
 Name:           leopard-dock-ng
-Version:        1.10.0
+Version:        1.10.1
 Release:        1%{?dist}
 Summary:        A Mac OS X Leopard-style dock for KDE Plasma
 
@@ -57,6 +57,10 @@ desktop-file-validate %{buildroot}%{_sysconfdir}/xdg/autostart/leopard-dock-auto
 %doc README.md
 
 %changelog
+* Mon Nov 30 2026 T. Jenkins <tjenkins@localhost> - 1.10.1-1
+- Animate the shelf widening and grow it only as far as the magnified icons
+  need, instead of reserving width for the maximum zoom
+
 * Mon Nov 30 2026 T. Jenkins <tjenkins@localhost> - 1.10.0-1
 - Widen the glass shelf while magnifying instead of clamping icons at its
   edges; lower the default zoom and make it configurable
