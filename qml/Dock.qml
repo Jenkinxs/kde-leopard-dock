@@ -949,7 +949,8 @@ Window {
                                          ? win.itemLayout[win.hoveredIndex] : null
             readonly property real iconScale: entry ? entry.scale : 1
 
-            visible: opacity > 0.01 && labelText.implicitWidth > 0
+            visible: opacity > 0.01 && win.hoveredIndex >= 0
+                     && win.hoveredTitle.length > 0 && labelText.implicitWidth > 0
             opacity: (win.effectiveHovered && win.hoveredIndex >= 0
                       && win.hoveredTitle.length > 0 && dockConfig.labelsEnabled) ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 90 } }

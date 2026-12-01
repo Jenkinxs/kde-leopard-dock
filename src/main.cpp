@@ -23,6 +23,11 @@
 
 int main(int argc, char *argv[])
 {
+    // The QML is embedded in the executable under a stable qrc: URL. Qt's disk
+    // cache can otherwise keep serving compiled QML from an older package even
+    // after an upgrade. Always compile the embedded QML from this build.
+    qputenv("QML_DISABLE_DISK_CACHE", "1");
+
     // Must happen before QGuiApplication: selects the layer-shell platform shell.
     LayerShellQt::Shell::useLayerShell();
     QQuickWindow::setDefaultAlphaBuffer(true);
@@ -32,7 +37,7 @@ int main(int argc, char *argv[])
     app.setApplicationDisplayName(QStringLiteral("Leopard Dock"));
     app.setOrganizationName(QStringLiteral("leopard-dock"));
     app.setDesktopFileName(QStringLiteral("leopard-dock"));
-    app.setApplicationVersion(QStringLiteral("1.10.3"));
+    app.setApplicationVersion(QStringLiteral("1.10.4"));
 
     // Headless/offscreen sessions have no platform theme, and some minimal
     // sessions do not provide an icon theme either. Build the icon search

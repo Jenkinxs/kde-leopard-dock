@@ -69,11 +69,11 @@ cmake --build build -j"$(nproc)"
 
 ```sh
 mkdir -p ~/rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-tar -czf ~/rpmbuild/SOURCES/leopard-dock-ng-1.10.3.tar.gz \
-    --transform 's,^leopard-dock,leopard-dock-1.10.3,' \
+tar -czf ~/rpmbuild/SOURCES/leopard-dock-ng-1.10.4.tar.gz \
+    --transform 's,^leopard-dock,leopard-dock-1.10.4,' \
     --exclude .git --exclude build --exclude '*.tar.gz' --exclude '*.rpm' leopard-dock
 rpmbuild -ba packaging/leopard-dock.spec
-sudo dnf install ~/rpmbuild/RPMS/x86_64/leopard-dock-ng-1.10.3-1.fc44.x86_64.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/leopard-dock-ng-1.10.4-1.fc44.x86_64.rpm
 ```
 
 The package installs:
@@ -103,11 +103,11 @@ minimize animation defaults to Squash and the dock height offset is 0 px.
 ## Version snapshots
 
 Every release is archived under `~/leopard-dock-versions/<version>-<release>/`
-(source snapshot plus RPM) and tagged in git (`v1.8.2-1`, `v1.9.0-1`, `v1.10.0-1`, `v1.10.1-1`, `v1.10.2-1`, `v1.10.3-1`, …).
+(source snapshot plus RPM) and tagged in git (`v1.8.2-1`, `v1.9.0-1`, `v1.10.0-1`, `v1.10.1-1`, `v1.10.2-1`, `v1.10.3-1`, `v1.10.4-1`, …).
 After building an RPM, save the new version with:
 
 ```sh
-./packaging/save-version.sh 1.10.3 1
+./packaging/save-version.sh 1.10.4 1
 ```
 
 ## Known limitations

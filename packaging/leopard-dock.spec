@@ -1,5 +1,5 @@
 Name:           leopard-dock-ng
-Version:        1.10.3
+Version:        1.10.4
 Release:        1%{?dist}
 Summary:        A Mac OS X Leopard-style dock for KDE Plasma
 
@@ -57,6 +57,11 @@ desktop-file-validate %{buildroot}%{_sysconfdir}/xdg/autostart/leopard-dock-auto
 %doc README.md
 
 %changelog
+* Mon Nov 30 2026 T. Jenkins <tjenkins@localhost> - 1.10.4-1
+- Disable Qt's QML disk cache so an upgrade cannot keep running QML from an
+  older package (this was why the 1.10.3 hover fixes still appeared broken)
+- Hide the hover label immediately when its icon or text is invalid
+
 * Mon Nov 30 2026 T. Jenkins <tjenkins@localhost> - 1.10.3-1
 - Keep the dock surface height fixed while hovering so the compositor no
   longer stretches the previous frame (visible as vertically stretched icons)
