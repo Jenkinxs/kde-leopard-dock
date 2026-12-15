@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QSortFilterProxyModel>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
 #include <QVector>
@@ -104,6 +105,8 @@ public:
 
     Q_INVOKABLE void launchApp(const QString &desktopId);
     Q_INVOKABLE void toggleApp(const QString &desktopId);
+    Q_INVOKABLE void requestWindows(const QString &desktopId, bool forcePreviews = false);
+    Q_INVOKABLE void activateWindow(const QString &windowId);
     Q_INVOKABLE void closeApp(const QString &desktopId);
     Q_INVOKABLE void launchNewWindow(const QString &desktopId);
     Q_INVOKABLE void quitApp(const QString &desktopId);
@@ -133,6 +136,7 @@ Q_SIGNALS:
     void anyLaunchingChanged();
     void pinnedChanged();
     void hiddenAppsChanged();
+    void windowsReady(const QString &desktopId, const QVariantList &windows);
 
 private Q_SLOTS:
     void refreshProcesses();
@@ -158,6 +162,8 @@ private:
     bool tryCloseAllWindows(const QString &desktopId);
     bool runKdotool(const QStringList &arguments,
                     const std::function<void(bool, const QString &)> &callback);
+    void captureWindowThumbnail(const QString &windowId, const QString &outputPath,
+                                const std::function<void(const QString &)> &callback);
     void launchAppNow(const QString &desktopId);
     void launchCommand(const QString &desktopId, const DesktopFile::Command &command);
     QStringList currentIds() const;
@@ -178,4 +184,6 @@ private:
     QTimer m_processTimer;
     QHash<QString, qint64> m_launchPids;
     bool m_anyLaunching = false;
+    std::unique_ptr<QTemporaryDir> m_windowThumbDir;
+    int m_windowRequestGeneration = 0;
 };

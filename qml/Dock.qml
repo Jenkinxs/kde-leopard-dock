@@ -34,6 +34,14 @@ Window {
     readonly property real bounceHeight: iconSize * 0.42
     readonly property int labelHeight: 22
     readonly property int menuRowHeight: 27
+    readonly property int pulloutCardWidth: 150
+    readonly property int pulloutThumbHeight: 94
+    readonly property int pulloutTitleHeight: 18
+    readonly property int pulloutCardHeight: pulloutThumbHeight + pulloutTitleHeight + 2
+    readonly property int pulloutGap: 10
+    readonly property int pulloutPad: 12
+    readonly property int pulloutMaxColumns: 3
+    readonly property int pulloutMaxVisibleRows: 3
     readonly property int dotSize: Math.max(3, Math.round(iconSize * 0.065))
     readonly property int pickerFixedWidth: 540
     readonly property int pickerHeight: 470
@@ -49,7 +57,8 @@ Window {
 
     readonly property int requestedWidth: Math.round(Math.max(baseShelfWidth + 2 * sideMargin,
                                                               pickerOpen ? pickerFixedWidth + 40 : 0,
-                                                              settingsOpen ? settingsWidth + 40 : 0))
+                                                              settingsOpen ? settingsWidth + 40 : 0,
+                                                              pulloutOpen ? pulloutWidth + 40 : 0))
     readonly property int requestedHeight: Math.round(windowBaseHeight + topExtra)
 
     width: requestedWidth
@@ -68,11 +77,32 @@ Window {
     readonly property bool demoHover: dockController.demoPointerX >= 0
     readonly property bool effectiveHovered: !dockController.suppressHover
                                             && (demoHover || dockHovered)
-                                            && !menuOpen && !pickerOpen && !settingsOpen
+                                            && !menuOpen && !pickerOpen && !settingsOpen && !pulloutOpen
 
     property bool menuOpen: false
     property bool pickerOpen: false
     property bool settingsOpen: false
+    property bool pulloutOpen: false
+    property bool pendingForcePullout: false
+    property string pulloutDesktopId: ""
+    property string pulloutName: ""
+    property string pulloutIconSource: ""
+    property int pulloutIndex: -1
+    property var pulloutWindows: []
+    readonly property int pulloutCount: pulloutWindows ? pulloutWindows.length : 0
+    readonly property int pulloutColumns: Math.max(1, Math.min(pulloutMaxColumns, pulloutCount))
+    readonly property int pulloutRows: pulloutCount > 0 ? Math.ceil(pulloutCount / pulloutColumns) : 1
+    readonly property int pulloutVisibleRows: Math.min(pulloutRows, pulloutMaxVisibleRows)
+    readonly property real pulloutContentWidth: pulloutColumns * pulloutCardWidth
+                                                   + (pulloutColumns - 1) * pulloutGap
+    readonly property real pulloutVisibleHeight: pulloutVisibleRows * pulloutCardHeight
+                                                 + (pulloutVisibleRows - 1) * pulloutGap
+    readonly property real pulloutWidth: pulloutOpen ? pulloutContentWidth + 2 * pulloutPad : 0
+    readonly property real pulloutHeight: pulloutOpen ? pulloutVisibleHeight + 2 * pulloutPad : 0
+    readonly property real pulloutAnchorX: (pulloutIndex >= 0 && pulloutIndex < itemLayout.length)
+                                           ? itemLayout[pulloutIndex].cx : requestedWidth / 2
+    readonly property real pulloutX: Math.round(Math.max(8, Math.min(requestedWidth - pulloutWidth - 8,
+                                                                      pulloutAnchorX - pulloutWidth / 2)))
     property string iconDialogTarget: ""
     property var menuItems: []
     property real menuWidth: 250
@@ -99,8 +129,10 @@ Window {
     readonly property real menuExtra: menuOpen ? (menuHeight + 24) : 0
     readonly property real pickerExtra: pickerOpen ? (pickerHeight + 24) : 0
     readonly property real settingsExtra: settingsOpen ? (settingsHeight + 24) : 0
+    readonly property real pulloutExtra: pulloutOpen ? (pulloutHeight + 24) : 0
     readonly property real topExtra: Math.max(0, Math.max(Math.max(hoverExtra, bounceExtra),
-                                                          Math.max(Math.max(menuExtra, pickerExtra), settingsExtra)))
+                                                          Math.max(Math.max(menuExtra, pickerExtra),
+                                                                   Math.max(settingsExtra, pulloutExtra))))
 
     // ---------------------------------------------------------------- helpers
     function applyAutoHidePolicy() {
@@ -109,7 +141,7 @@ Window {
             dockController.setDockHidden(false)
             return
         }
-        if (!dockHovered && !menuOpen && !pickerOpen && !settingsOpen)
+        if (!dockHovered && !menuOpen && !pickerOpen && !settingsOpen && !pulloutOpen)
             dockController.setDockHidden(true, height)
     }
 
@@ -236,7 +268,80 @@ Window {
         menuOpen = false
     }
 
+    function closePullout() {
+        if (!pulloutOpen)
+            return
+        pulloutOpen = false
+        pulloutWindows = []
+        pulloutDesktopId = ""
+        pendingForcePullout = false
+        if (autoHideActive && !dockHovered)
+            autoHideTimer.start()
+    }
+
+    function openPullout(desktopId, windows) {
+        if (!windows || windows.length === 0) {
+            closePullout()
+            return
+        }
+        menuOpen = false
+        pickerOpen = false
+        settingsOpen = false
+        var index = -1
+        for (var i = 0; i < appCount; ++i) {
+            if (appModel.desktopIdAt(i) === desktopId) {
+                index = i
+                break
+            }
+        }
+        pulloutDesktopId = desktopId
+        pulloutIndex = index
+        pulloutName = index >= 0 ? appModel.nameAt(index) : ""
+        pulloutIconSource = index >= 0 ? iconSource(appModel.iconAt(index)) : iconSource("")
+        pulloutWindows = windows
+        pulloutOpen = true
+        autoHideTimer.stop()
+        pulloutCloseTimer.stop()
+        dockController.setDockHidden(false)
+    }
+
+    function handleWindowsReady(desktopId, windows) {
+        var force = pendingForcePullout
+        pendingForcePullout = false
+        if (force) {
+            if (windows && windows.length > 0)
+                openPullout(desktopId, windows)
+            else
+                appModel.toggleApp(desktopId)
+            return
+        }
+        if (windows && windows.length > 1)
+            openPullout(desktopId, windows)
+        else {
+            closePullout()
+            appModel.toggleApp(desktopId)
+        }
+    }
+
+    function handleAppClick(index, desktopId, running) {
+        if (pulloutOpen && pulloutDesktopId === desktopId) {
+            closePullout()
+            return
+        }
+        closePullout()
+        closeMenu()
+        closeSettings()
+        closePicker()
+        if (!running) {
+            appModel.toggleApp(desktopId)
+            return
+        }
+        pendingForcePullout = false
+        appModel.requestWindows(desktopId, false)
+    }
+
     function openDockMenu(anchorX) {
+        closePullout()
         pickerOpen = false
         settingsOpen = false
         menuItems = [
@@ -267,6 +372,7 @@ Window {
     }
 
     function openIconMenu(index) {
+        closePullout()
         var desktopId = appModel.desktopIdAt(index)
         var name = appModel.nameAt(index)
         var items = []
@@ -275,6 +381,7 @@ Window {
                                    : qsTr("Open “%1”").arg(name),
                      action: "launch:" + desktopId })
         if (running) {
+            items.push({ text: qsTr("Show All Windows"), action: "windows:" + desktopId })
             items.push({ text: qsTr("New Window"), action: "newwindow:" + desktopId })
             items.push({ text: qsTr("Close “%1”").arg(name), action: "close:" + desktopId })
         }
@@ -300,6 +407,7 @@ Window {
     }
 
     function openTrashMenu() {
+        closePullout()
         var items = [
             { text: qsTr("Open Trash"), action: "trash.open" },
             { separator: true },
@@ -354,6 +462,10 @@ Window {
         } else if (action.indexOf("newwindow:") === 0) {
             closeMenu()
             appModel.launchNewWindow(action.substring(10))
+        } else if (action.indexOf("windows:") === 0) {
+            closeMenu()
+            win.pendingForcePullout = true
+            appModel.requestWindows(action.substring(8), true)
         } else if (action.indexOf("remove:") === 0) {
             closeMenu()
             appModel.removeApp(action.substring(7))
@@ -374,6 +486,7 @@ Window {
     }
 
     function openSettings() {
+        closePullout()
         menuOpen = false
         pickerOpen = false
         settingsOpen = true
@@ -390,6 +503,7 @@ Window {
     }
 
     function openPicker() {
+        closePullout()
         menuOpen = false
         settingsOpen = false
         pickerOpen = true
@@ -419,11 +533,14 @@ Window {
                 win.dockHovered = hovered
                 if (hovered) {
                     menuCloseTimer.stop()
+                    pulloutCloseTimer.stop()
                     autoHideTimer.stop()
                     dockController.setDockHidden(false)
                 } else {
                     if (win.menuOpen)
                         menuCloseTimer.start()
+                    if (win.pulloutOpen)
+                        pulloutCloseTimer.start()
                     if (win.autoHideActive && !win.pickerOpen && !win.settingsOpen)
                         autoHideTimer.start()
                 }
@@ -436,7 +553,7 @@ Window {
             interval: 650
             onTriggered: {
                 if (win.autoHideActive && !win.dockHovered && !win.menuOpen
-                        && !win.pickerOpen && !win.settingsOpen)
+                        && !win.pickerOpen && !win.settingsOpen && !win.pulloutOpen)
                     dockController.setDockHidden(true, win.height)
             }
         }
@@ -446,7 +563,7 @@ Window {
             running: dockConfig.autoHideMode === 1
             onTriggered: {
                 if (win.autoHideActive && !win.dockHovered && !win.menuOpen
-                        && !win.pickerOpen && !win.settingsOpen)
+                        && !win.pickerOpen && !win.settingsOpen && !win.pulloutOpen)
                     dockController.setDockHidden(true, win.height)
             }
         }
@@ -457,6 +574,15 @@ Window {
             onTriggered: {
                 if (!win.dockHovered)
                     win.closeMenu()
+            }
+        }
+
+        Timer {
+            id: pulloutCloseTimer
+            interval: 350
+            onTriggered: {
+                if (!win.dockHovered)
+                    win.closePullout()
             }
         }
 
@@ -482,6 +608,10 @@ Window {
             z: -10
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onClicked: (mouse) => {
+                if (win.pulloutOpen) {
+                    win.closePullout()
+                    return
+                }
                 if (win.settingsOpen) {
                     win.closeSettings()
                     return
@@ -850,9 +980,7 @@ Window {
                             if (mouse.button === Qt.RightButton) {
                                 win.openIconMenu(index)
                             } else {
-                                win.closeMenu()
-                                win.closeSettings()
-                                appModel.toggleApp(model.desktopId)
+                                win.handleAppClick(index, model.desktopId, model.running)
                             }
                         }
                     }
@@ -894,6 +1022,7 @@ Window {
                     if (mouse.button === Qt.RightButton) {
                         win.openTrashMenu()
                     } else {
+                        win.closePullout()
                         win.closeMenu()
                         win.closeSettings()
                         dockController.openTrash()
@@ -1064,6 +1193,141 @@ Window {
                             hoverEnabled: true
                             enabled: modelData.separator !== true && modelData.enabled !== false
                             onClicked: win.activateMenu(modelData)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- window pullout (Dock Exposé style) ---------------------------
+        Rectangle {
+            id: pulloutPanel
+            visible: win.pulloutOpen
+            z: 25
+            width: win.pulloutWidth
+            height: win.pulloutHeight
+            x: win.pulloutX
+            y: win.requestedHeight - win.windowBaseHeight - win.pulloutHeight - 12
+            radius: 12
+            color: "#f21b1d20"
+            border.width: 1
+            border.color: "#5affffff"
+
+            Rectangle {
+                anchors.top: parent.top
+                anchors.topMargin: 1
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width - 2
+                height: 24
+                radius: 11
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#2cffffff" }
+                    GradientStop { position: 1.0; color: "#00ffffff" }
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: (mouse) => {}
+            }
+
+            Flickable {
+                id: pulloutFlick
+                x: win.pulloutPad
+                y: win.pulloutPad
+                width: win.pulloutContentWidth
+                height: win.pulloutVisibleHeight
+                contentWidth: width
+                contentHeight: pulloutFlow.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: contentHeight > height
+
+                Flow {
+                    id: pulloutFlow
+                    width: pulloutFlick.width
+                    spacing: win.pulloutGap
+
+                    Repeater {
+                        model: win.pulloutWindows
+                        delegate: Item {
+                            id: windowCard
+                            width: win.pulloutCardWidth
+                            height: win.pulloutCardHeight
+                            readonly property bool activeWindow: modelData.active === true
+                            readonly property bool minimizedWindow: modelData.minimized === true
+                            readonly property bool hasThumb: modelData.thumbnail !== undefined
+                                                           && modelData.thumbnail !== ""
+
+                            Rectangle {
+                                id: thumbFrame
+                                width: parent.width
+                                height: win.pulloutThumbHeight
+                                radius: 7
+                                color: "#101216"
+                                border.width: (windowCard.activeWindow || cardMouse.containsMouse) ? 2 : 1
+                                border.color: windowCard.activeWindow ? "#88a8d8ff"
+                                            : (cardMouse.containsMouse ? "#88ffffff" : "#44ffffff")
+                                clip: true
+
+                                Image {
+                                    anchors.fill: parent
+                                    anchors.margins: windowCard.hasThumb ? 1 : 16
+                                    source: windowCard.hasThumb ? modelData.thumbnail : win.pulloutIconSource
+                                    sourceSize.width: 320
+                                    sourceSize.height: 220
+                                    fillMode: Image.PreserveAspectFit
+                                    smooth: true
+                                    asynchronous: true
+                                }
+
+                                Rectangle {
+                                    visible: windowCard.minimizedWindow
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.margins: 5
+                                    width: minimizedText.implicitWidth + 12
+                                    height: 17
+                                    radius: 4
+                                    color: "#cc000000"
+                                    border.width: 1
+                                    border.color: "#33ffffff"
+
+                                    Text {
+                                        id: minimizedText
+                                        anchors.centerIn: parent
+                                        text: qsTr("Minimized")
+                                        color: "#d8ffffff"
+                                        font.pixelSize: 9
+                                    }
+                                }
+                            }
+
+                            Text {
+                                y: win.pulloutThumbHeight + 3
+                                width: parent.width
+                                height: win.pulloutTitleHeight
+                                text: modelData.title ? modelData.title : qsTr("Untitled Window")
+                                color: windowCard.activeWindow ? "#ffffffff" : "#e6ffffff"
+                                opacity: windowCard.minimizedWindow ? 0.72 : 1
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+
+                            MouseArea {
+                                id: cardMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton
+                                onClicked: {
+                                    var windowId = modelData.id
+                                    win.closePullout()
+                                    appModel.activateWindow(windowId)
+                                }
+                            }
                         }
                     }
                 }
@@ -1668,6 +1932,9 @@ Window {
                 win.bounceClock = 0
                 win.bounceOffsets = []
             }
+        }
+        function onWindowsReady(desktopId, windows) {
+            win.handleWindowsReady(desktopId, windows)
         }
     }
 

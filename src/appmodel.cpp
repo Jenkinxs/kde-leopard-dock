@@ -8,14 +8,17 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
+#include <QDBusUnixFileDescriptor>
 #include <QDBusVariant>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QUrl>
 
 #include <csignal>
 #include <unistd.h>
@@ -57,12 +60,17 @@ void addProcessToken(QSet<QString> &tokens, QString token)
     tokens.insert(token);
 }
 
-bool variantToBool(const QVariant &value)
+QVariant innerVariant(const QVariant &value)
 {
     if (value.userType() == qMetaTypeId<QDBusVariant>()) {
-        return value.value<QDBusVariant>().variant().toBool();
+        return value.value<QDBusVariant>().variant();
     }
-    return value.toBool();
+    return value;
+}
+
+bool variantToBool(const QVariant &value)
+{
+    return innerVariant(value).toBool();
 }
 
 void considerProcessArgument(QSet<QString> &tokens, const QString &raw)
@@ -890,6 +898,287 @@ bool AppModel::tryCloseAllWindows(const QString &desktopId)
                 quitApp(desktopId);
             }
         });
+}
+
+
+void AppModel::requestWindows(const QString &desktopId, bool forcePreviews)
+{
+    const int generation = ++m_windowRequestGeneration;
+    const int row = indexOfId(desktopId);
+    if (row < 0) {
+        Q_EMIT windowsReady(desktopId, {});
+        return;
+    }
+    const QString pattern = activationPattern(m_apps.at(row).desktop);
+    if (pattern.isEmpty()) {
+        Q_EMIT windowsReady(desktopId, {});
+        return;
+    }
+
+    const bool started = runKdotool(
+        {QStringLiteral("search"), QStringLiteral("--class"), pattern,
+         QStringLiteral("getwindowid"), QStringLiteral("%@")},
+        [this, desktopId, generation, forcePreviews](bool, const QString &output) {
+            if (generation != m_windowRequestGeneration) {
+                return;
+            }
+            QStringList windowIds;
+            const QStringList lines = output.split(QLatin1Char('\n'));
+            for (const QString &line : lines) {
+                const QString id = line.trimmed();
+                if (id.startsWith(QLatin1Char('{')) && !windowIds.contains(id)) {
+                    windowIds.append(id);
+                }
+            }
+            if (windowIds.isEmpty()) {
+                Q_EMIT windowsReady(desktopId, {});
+                return;
+            }
+
+            if (!runKdotool(
+                    {QStringLiteral("getactivewindow"), QStringLiteral("getwindowid")},
+                    [this, desktopId, generation, forcePreviews, windowIds]
+                    (bool, const QString &activeOutput) {
+                if (generation != m_windowRequestGeneration) {
+                    return;
+                }
+                const QString activeId = activeOutput.split(QLatin1Char('\n')).first().trimmed();
+                m_windowThumbDir = std::make_unique<QTemporaryDir>(
+                    QDir::tempPath() + QStringLiteral("/leopard-dock-windows-XXXXXX"));
+
+                auto remaining = std::make_shared<int>(windowIds.size());
+                auto results = std::make_shared<QVector<QVariantMap>>(windowIds.size());
+
+                auto emitResults = [this, desktopId, generation, results]() {
+                    if (generation != m_windowRequestGeneration) {
+                        return;
+                    }
+                    QVariantList windows;
+                    for (const QVariantMap &window : *results) {
+                        if (!window.isEmpty()) {
+                            windows.append(window);
+                        }
+                    }
+                    Q_EMIT windowsReady(desktopId, windows);
+                };
+
+                auto finishInfo = [this, generation, forcePreviews, remaining, results, emitResults]() {
+                    if (--(*remaining) > 0) {
+                        return;
+                    }
+                    if (generation != m_windowRequestGeneration) {
+                        return;
+                    }
+
+                    int validCount = 0;
+                    QVector<int> previewIndexes;
+                    for (int i = 0; i < results->size(); ++i) {
+                        const QVariantMap &window = results->at(i);
+                        if (window.isEmpty()) {
+                            continue;
+                        }
+                        ++validCount;
+                        if (!window.value(QStringLiteral("minimized")).toBool()) {
+                            previewIndexes.append(i);
+                        }
+                    }
+
+                    const bool wantPreviews = forcePreviews || validCount > 1;
+                    if (!wantPreviews || previewIndexes.isEmpty()
+                        || !m_windowThumbDir || !m_windowThumbDir->isValid()) {
+                        emitResults();
+                        return;
+                    }
+
+                    auto capturesRemaining = std::make_shared<int>(previewIndexes.size());
+                    for (int index : previewIndexes) {
+                        const QString windowId = results->at(index).value(QStringLiteral("id")).toString();
+                        const QString path = m_windowThumbDir->filePath(
+                            QStringLiteral("window-%1.png").arg(index));
+                        captureWindowThumbnail(windowId, path,
+                            [this, index, path, generation, results, capturesRemaining, emitResults]
+                            (const QString &savedPath) {
+                            if (generation == m_windowRequestGeneration && !savedPath.isEmpty()) {
+                                QVariantMap entry = results->at(index);
+                                entry.insert(QStringLiteral("thumbnail"),
+                                             QUrl::fromLocalFile(savedPath).toString());
+                                (*results)[index] = entry;
+                            }
+                            if (--(*capturesRemaining) == 0) {
+                                emitResults();
+                            }
+                        });
+                    }
+                };
+
+                for (int index = 0; index < windowIds.size(); ++index) {
+                    const QString windowId = windowIds.at(index);
+                    QDBusMessage message = QDBusMessage::createMethodCall(
+                        QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+                        QStringLiteral("org.kde.KWin"), QStringLiteral("getWindowInfo"));
+                    message << windowId;
+                    auto *watcher = new QDBusPendingCallWatcher(
+                        QDBusConnection::sessionBus().asyncCall(message, 800), this);
+                    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+                            [this, windowId, index, activeId, generation, results, finishInfo]
+                            (QDBusPendingCallWatcher *call) {
+                        call->deleteLater();
+                        if (generation != m_windowRequestGeneration) {
+                            finishInfo();
+                            return;
+                        }
+
+                        const QDBusMessage reply = call->reply();
+                        if (call->isError() || reply.type() != QDBusMessage::ReplyMessage
+                            || reply.arguments().isEmpty()) {
+                            finishInfo();
+                            return;
+                        }
+
+                        const QVariant argument = reply.arguments().constFirst();
+                        QVariantMap info;
+                        if (argument.canConvert<QDBusArgument>()) {
+                            QDBusArgument dbusArgument = argument.value<QDBusArgument>();
+                            dbusArgument >> info;
+                        } else {
+                            info = argument.toMap();
+                        }
+
+                        const int type = innerVariant(info.value(QStringLiteral("type"))).toInt();
+                        const bool skipTaskbar = innerVariant(info.value(QStringLiteral("skipTaskbar"))).toBool();
+                        const qint64 pid = innerVariant(info.value(QStringLiteral("pid"))).toLongLong();
+                        const QString resourceClass = innerVariant(info.value(QStringLiteral("resourceClass"))).toString();
+                        const bool isDock = pid == QCoreApplication::applicationPid()
+                            || resourceClass.contains(QLatin1String("leopard-dock"), Qt::CaseInsensitive);
+                        if (isDock || skipTaskbar || type != 0) {
+                            finishInfo();
+                            return;
+                        }
+
+                        QString title = innerVariant(info.value(QStringLiteral("caption"))).toString().trimmed();
+                        if (title.isEmpty()) {
+                            title = innerVariant(info.value(QStringLiteral("name"))).toString().trimmed();
+                        }
+                        if (title.isEmpty()) {
+                            title = tr("Untitled Window");
+                        }
+
+                        const bool minimized =
+                            innerVariant(info.value(QStringLiteral("minimized"))).toBool();
+                        QVariantMap window;
+                        window.insert(QStringLiteral("id"), windowId);
+                        window.insert(QStringLiteral("title"), title);
+                        window.insert(QStringLiteral("minimized"), minimized);
+                        window.insert(QStringLiteral("active"), windowId == activeId);
+                        window.insert(QStringLiteral("thumbnail"), QString());
+                        (*results)[index] = window;
+                        finishInfo();
+                    });
+                }
+            })) {
+                Q_EMIT windowsReady(desktopId, {});
+            }
+        });
+    if (!started) {
+        Q_EMIT windowsReady(desktopId, {});
+    }
+}
+
+void AppModel::captureWindowThumbnail(const QString &windowId, const QString &outputPath,
+                                      const std::function<void(const QString &)> &callback)
+{
+    int fds[2];
+    if (::pipe(fds) != 0) {
+        callback(QString());
+        return;
+    }
+    const int readFd = fds[0];
+    const int writeFd = fds[1];
+
+    QDBusMessage message = QDBusMessage::createMethodCall(
+        QStringLiteral("org.kde.KWin"), QStringLiteral("/org/kde/KWin/ScreenShot2"),
+        QStringLiteral("org.kde.KWin.ScreenShot2"), QStringLiteral("CaptureWindow"));
+    QVariantMap options;
+    options.insert(QStringLiteral("include-shadow"), false);
+    options.insert(QStringLiteral("include-cursor"), false);
+    options.insert(QStringLiteral("native-resolution"), false);
+    message << windowId << options << QVariant::fromValue(QDBusUnixFileDescriptor(writeFd));
+
+    auto *watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::sessionBus().asyncCall(message, 1500), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [readFd, writeFd, outputPath, callback](QDBusPendingCallWatcher *call) {
+        call->deleteLater();
+        ::close(writeFd);
+        QString savedPath;
+        const QDBusMessage reply = call->reply();
+        if (!call->isError() && reply.type() == QDBusMessage::ReplyMessage
+            && !reply.arguments().isEmpty()) {
+            const QVariant argument = reply.arguments().constFirst();
+            QVariantMap meta;
+            if (argument.canConvert<QDBusArgument>()) {
+                QDBusArgument dbusArgument = argument.value<QDBusArgument>();
+                dbusArgument >> meta;
+            } else {
+                meta = argument.toMap();
+            }
+            const int width = meta.value(QStringLiteral("width")).toInt();
+            const int height = meta.value(QStringLiteral("height")).toInt();
+            const int stride = meta.value(QStringLiteral("stride"), width * 4).toInt();
+            const int format = meta.value(QStringLiteral("format"),
+                                          int(QImage::Format_ARGB32_Premultiplied)).toInt();
+            const qint64 needed = qint64(stride) * height;
+            if (width > 0 && height > 0 && stride > 0 && needed > 0) {
+                QByteArray data;
+                data.resize(int(needed));
+                qint64 total = 0;
+                while (total < needed) {
+                    const ssize_t n = ::read(readFd, data.data() + total,
+                                             size_t(qMin<qint64>(needed - total, 1 << 20)));
+                    if (n <= 0) {
+                        break;
+                    }
+                    total += n;
+                }
+                if (total == needed) {
+                    QImage::Format imageFormat = QImage::Format_ARGB32_Premultiplied;
+                    switch (format) {
+                    case int(QImage::Format_RGB32): imageFormat = QImage::Format_RGB32; break;
+                    case int(QImage::Format_ARGB32): imageFormat = QImage::Format_ARGB32; break;
+                    case int(QImage::Format_ARGB32_Premultiplied): imageFormat = QImage::Format_ARGB32_Premultiplied; break;
+                    case int(QImage::Format_RGB888): imageFormat = QImage::Format_RGB888; break;
+                    case int(QImage::Format_RGBA8888): imageFormat = QImage::Format_RGBA8888; break;
+                    case int(QImage::Format_RGBA8888_Premultiplied): imageFormat = QImage::Format_RGBA8888_Premultiplied; break;
+                    default: break;
+                    }
+                    const QImage image(reinterpret_cast<const uchar *>(data.constData()),
+                                       width, height, stride, imageFormat);
+                    if (!image.isNull()) {
+                        const QImage thumbnail = image.scaled(
+                            QSize(320, 220), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                        if (!thumbnail.isNull() && thumbnail.save(outputPath, "PNG")) {
+                            savedPath = outputPath;
+                        }
+                    }
+                }
+            }
+        }
+        ::close(readFd);
+        callback(savedPath);
+    });
+}
+
+void AppModel::activateWindow(const QString &windowId)
+{
+    if (windowId.isEmpty()) {
+        return;
+    }
+    runKdotool(
+        {QStringLiteral("windowstate"), QStringLiteral("--remove"),
+         QStringLiteral("minimized"), windowId,
+         QStringLiteral("windowraise"), windowId,
+         QStringLiteral("windowactivate"), windowId},
+        [](bool, const QString &) {});
 }
 
 void AppModel::toggleApp(const QString &desktopId)

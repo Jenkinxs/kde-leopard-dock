@@ -37,7 +37,7 @@ int main(int argc, char *argv[])
     app.setApplicationDisplayName(QStringLiteral("Leopard Dock"));
     app.setOrganizationName(QStringLiteral("leopard-dock"));
     app.setDesktopFileName(QStringLiteral("leopard-dock"));
-    app.setApplicationVersion(QStringLiteral("1.10.4"));
+    app.setApplicationVersion(QStringLiteral("1.11.0"));
 
     // Headless/offscreen sessions have no platform theme, and some minimal
     // sessions do not provide an icon theme either. Build the icon search
@@ -123,6 +123,17 @@ int main(int argc, char *argv[])
         QStringList{QStringLiteral("demo-custom-icon")},
         QStringLiteral("Assign a custom icon: desktop-id=/path/to/icon.png (debug)."),
         QStringLiteral("assignment"));
+    QCommandLineOption demoPulloutOption(
+        QStringList{QStringLiteral("demo-pullout")},
+        QStringLiteral("Show a sample window pullout on startup (debug)."));
+    QCommandLineOption demoWindowsOption(
+        QStringList{QStringLiteral("demo-windows")},
+        QStringLiteral("Open the window pullout for this desktop ID (debug)."),
+        QStringLiteral("desktop-id"));
+    QCommandLineOption demoClickOption(
+        QStringList{QStringLiteral("demo-click")},
+        QStringLiteral("Simulate a left-click on this app icon (debug)."),
+        QStringLiteral("desktop-id"));
     parser.addOption(screenshotOption);
     parser.addOption(screenshotDelayOption);
     parser.addOption(demoHoverOption);
@@ -136,6 +147,9 @@ int main(int argc, char *argv[])
     parser.addOption(demoAutohideOption);
     parser.addOption(demoSettingsOption);
     parser.addOption(demoCustomIconOption);
+    parser.addOption(demoPulloutOption);
+    parser.addOption(demoWindowsOption);
+    parser.addOption(demoClickOption);
     parser.process(app);
 
     qreal demoPointerX = -1;
@@ -209,6 +223,60 @@ int main(int argc, char *argv[])
         const QString desktopId = parser.value(demoNewWindowOption);
         QTimer::singleShot(1000, &app, [&appModel, desktopId]() {
             appModel.launchNewWindow(desktopId);
+        });
+    }
+
+    if (parser.isSet(demoWindowsOption)) {
+        const QString desktopId = parser.value(demoWindowsOption);
+        QTimer::singleShot(400, window, [window, &appModel, desktopId]() {
+            window->setProperty("pendingForcePullout", true);
+            appModel.requestWindows(desktopId, true);
+        });
+    }
+
+    if (parser.isSet(demoClickOption)) {
+        const QString desktopId = parser.value(demoClickOption);
+        QTimer::singleShot(400, window, [window, &appModel, desktopId]() {
+            int index = -1;
+            for (int i = 0; i < appModel.count(); ++i) {
+                if (appModel.desktopIdAt(i) == desktopId) {
+                    index = i;
+                    break;
+                }
+            }
+            QMetaObject::invokeMethod(window, "handleAppClick",
+                                      Q_ARG(QVariant, index),
+                                      Q_ARG(QVariant, desktopId),
+                                      Q_ARG(QVariant, true));
+        });
+    }
+
+    if (parser.isSet(demoPulloutOption)) {
+        QTimer::singleShot(300, window, [window, &appModel]() {
+            if (appModel.count() <= 0) {
+                return;
+            }
+            const QString desktopId = appModel.desktopIdAt(0);
+            QVariantList windows;
+            const QStringList titles = {
+                QStringLiteral("Project Notes — Draft"),
+                QStringLiteral("Quarterly Report"),
+                QStringLiteral("Reference — Documentation"),
+                QStringLiteral("Screenshot 2026-12-14"),
+                QStringLiteral("Meeting Notes")
+            };
+            for (int i = 0; i < titles.size(); ++i) {
+                QVariantMap window;
+                window.insert(QStringLiteral("id"), QStringLiteral("{demo-%1}").arg(i));
+                window.insert(QStringLiteral("title"), titles.at(i));
+                window.insert(QStringLiteral("minimized"), i == 1 || i == 4);
+                window.insert(QStringLiteral("active"), i == 0);
+                window.insert(QStringLiteral("thumbnail"), QString());
+                windows.append(window);
+            }
+            QMetaObject::invokeMethod(window, "openPullout",
+                                      Q_ARG(QVariant, desktopId),
+                                      Q_ARG(QVariant, windows));
         });
     }
 

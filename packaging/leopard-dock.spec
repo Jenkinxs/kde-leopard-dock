@@ -1,5 +1,5 @@
 Name:           leopard-dock-ng
-Version:        1.10.4
+Version:        1.11.0
 Release:        1%{?dist}
 Summary:        A Mac OS X Leopard-style dock for KDE Plasma
 
@@ -57,6 +57,15 @@ desktop-file-validate %{buildroot}%{_sysconfdir}/xdg/autostart/leopard-dock-auto
 %doc README.md
 
 %changelog
+* Mon Dec 14 2026 T. Jenkins <tjenkins@localhost> - 1.11.0-1
+- Add a macOS-style window pullout: clicking an application with multiple
+  windows opens a grid of window previews above the dock, and selecting one
+  restores, raises, and focuses that window
+- Add "Show All Windows" to the application context menu; minimize/restore is
+  unchanged for single-window applications
+- Capture window thumbnails through KWin's ScreenShot2 interface and use the
+  app icon placeholder for minimized windows or failed captures
+
 * Mon Nov 30 2026 T. Jenkins <tjenkins@localhost> - 1.10.4-1
 - Disable Qt's QML disk cache so an upgrade cannot keep running QML from an
   older package (this was why the 1.10.3 hover fixes still appeared broken)

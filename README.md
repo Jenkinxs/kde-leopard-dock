@@ -25,11 +25,16 @@ it falls back to a frameless always-on-top window pinned to the bottom centre.
 * Glowing running indicators below running applications.
 * Running applications that are not pinned appear automatically while they
   run; they disappear when they quit, and **Keep in Dock** pins them.
-* Left-click a running app to minimize/restore its window; restoring also raises
-  and focuses it. Left-click a closed app to launch it. Right-click a running app for **Show**, **New Window**, and
-  **Close App** (gracefully closes its windows; falls back to quitting if none
-  are found). **New Window** uses the desktop entry’s “new window” action when
-  the app provides one.
+* Left-click a running app with one window to minimize/restore it; restoring
+  also raises and focuses it. If an app has multiple windows, left-clicking its
+  icon opens a macOS-style pullout above the dock with a preview card for each
+  window; click a card to restore, raise, and focus that window. Minimized
+  windows use the app icon placeholder and restore when selected. Left-click a
+  closed app to launch it.
+* Right-click a running app for **Show**, **Show All Windows**, **New Window**,
+  and **Close App** (gracefully closes its windows; falls back to quitting if
+  none are found). **New Window** uses the desktop entry’s “new window” action
+  when the app provides one.
 * Trash can at the right-hand side of the dock.
 * “Add Application” browser with search.
 * Custom per-app dock icons (right-click → **Change Icon…** / **Reset Icon**).
@@ -69,11 +74,11 @@ cmake --build build -j"$(nproc)"
 
 ```sh
 mkdir -p ~/rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-tar -czf ~/rpmbuild/SOURCES/leopard-dock-ng-1.10.4.tar.gz \
-    --transform 's,^leopard-dock,leopard-dock-1.10.4,' \
+tar -czf ~/rpmbuild/SOURCES/leopard-dock-ng-1.11.0.tar.gz \
+    --transform 's,^leopard-dock,leopard-dock-1.11.0,' \
     --exclude .git --exclude build --exclude '*.tar.gz' --exclude '*.rpm' leopard-dock
 rpmbuild -ba packaging/leopard-dock.spec
-sudo dnf install ~/rpmbuild/RPMS/x86_64/leopard-dock-ng-1.10.4-1.fc44.x86_64.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/leopard-dock-ng-1.11.0-1.fc44.x86_64.rpm
 ```
 
 The package installs:
@@ -86,8 +91,9 @@ The package installs:
 ## Usage
 
 * Left click: launch / bring up the app.
-* Right click an icon: show/close/new-window actions, keep a running app,
-  hide it from the dock, change or reset its icon, or remove a pinned app.
+* Right click an icon: show/close/new-window actions, **Show All Windows**,
+  keep a running app, hide it from the dock, change or reset its icon, or remove
+  a pinned app.
 * Right click the dock background: add apps, open **Dock Appearance…** to adjust
   shelf thickness/taper, icon size, magnification zoom, dock height
   (negative values move it lower), auto-hide mode (Never/Always/Smart),
@@ -103,19 +109,21 @@ minimize animation defaults to Squash and the dock height offset is 0 px.
 ## Version snapshots
 
 Every release is archived under `~/leopard-dock-versions/<version>-<release>/`
-(source snapshot plus RPM) and tagged in git (`v1.8.2-1`, `v1.9.0-1`, `v1.10.0-1`, `v1.10.1-1`, `v1.10.2-1`, `v1.10.3-1`, `v1.10.4-1`, …).
+(source snapshot plus RPM) and tagged in git (`v1.8.2-1`, `v1.9.0-1`, `v1.10.0-1`, `v1.10.1-1`, `v1.10.2-1`, `v1.10.3-1`, `v1.10.4-1`, `v1.11.0-1`, …).
 After building an RPM, save the new version with:
 
 ```sh
-./packaging/save-version.sh 1.10.4 1
+./packaging/save-version.sh 1.11.0 1
 ```
 
 ## Known limitations
 
-* Window minimize/restore, focus, and close depend on `kdotool` and on KWin
-  exposing a matching window class. If no matching window is found, a left-click
-  launches the app normally. When several windows are open, each left-click
-  toggles one of them and **Close App** closes all of them.
+* Window listing, previews, minimize/restore, focus, and close depend on
+  `kdotool` and on KWin exposing a matching window class. If no matching window
+  is found, a left-click launches the app normally. Window thumbnails use
+  KWin’s ScreenShot2 interface; if a capture fails (or the window is minimized)
+  the card falls back to the app icon. **Close App** closes all windows of the
+  application.
 * Smart auto-hide scans regular windows for maximized/fullscreen state. Windows
   on other virtual desktops or monitors are not filtered out in this version.
 * Minimize animations use KWin’s global effects. **Squash** is the default
